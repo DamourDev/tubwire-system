@@ -1,0 +1,89 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+
+# Environment Variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+
+# OS Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Uploads (media files - keep structure but not content)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Documentation (internal/temporary)
+improvements.md
+PHASE_5_6_COMPLETE.md
+IMPLEMENTATION_COMPLETE.md
+ES_MODULES_MIGRATION_SUMMARY.md
+VERIFICATION_CHECKLIST.md
+README_FINAL.md
+QUICK_REFERENCE.md
+backend/QUICK_START.md
+backend/COMPLETE_API_TESTING_GUIDE.md
+
+# System documentation files (Word)
+*.docx
+*.doc
+
+# Development notes
+notes.txt
+todo.txt
+NOTES.md
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Cache
+.cache/
+.parcel-cache/
+
+# Lock files (keep package.json only)
+yarn.lock
+pnpm-lock.yaml

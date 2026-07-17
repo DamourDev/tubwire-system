@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Environment
+.env
+.env.local
+
+# Uploads
+uploads/*
+!uploads/.gitkeep
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# files
+
+TUBWIRE_API.postman_collection.json
+SETUP_GUIDE.md
+POSTMAN_TESTING_GUIDE.md
+CHECKLIST.md
+API_DOCUMENTATION.md
+IMPLEMENTATION_SUMMARY.md
+
