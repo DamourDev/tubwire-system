@@ -1,122 +1,131 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import './App.css'
+/**
+ * App.jsx — TUBWIRE routing shell
+ *
+ * React Router v6 BrowserRouter setup with:
+ *  - Public routes (/, /login, /register)
+ *  - Protected citizen routes (/dashboard, /report, /map)
+ *  - Shared auth routes (/notifications, /profile, /issue/:id)
+ *  - Protected leader routes (/leader)
+ *  - Protected admin routes (/admin)
+ *  - 404 catch-all → redirect to /
+ */
 
-function App() {
-  const [count, setCount] = useState(0)
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import { SocketProvider } from './context/SocketContext';
+import ProtectedRoute from './components/common/ProtectedRoute';
 
+// Unauthenticated pages
+import LandingPage   from './pages/Unauthenticated/LandingPage';
+import LoginPage     from './pages/Unauthenticated/LoginPage';
+import RegisterPage  from './pages/Unauthenticated/RegisterPage';
+
+// Citizen pages
+import CitizenDashboard from './pages/Citizen/CitizenDashboard';
+import ReportWizard     from './pages/Citizen/ReportWizard';
+import MapPage from './pages/Citizen/MapPage';
+
+// Shared auth pages
+import NotificationsPage from './pages/Citizen/NotificationsPage';
+import ProfilePage from './pages/Shared/ProfilePage';
+import IssueDetailPage from './pages/Citizen/IssueDetailPage';
+
+// Leader pages
+import LeaderDashboard from './pages/Leader/LeaderDashboard';
+
+// Admin pages
+import AdminDashboard from './pages/Admin/AdminDashboard';
+
+const ALL_ROLES = ['citizen', 'leader', 'admin'];
+
+export default function App() {
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <BrowserRouter>
+      <AuthProvider>
+        <SocketProvider>
+          <Routes>
+            {/* ── Public routes ──────────────────────── */}
+            <Route path="/"         element={<LandingPage />} />
+            <Route path="/login"    element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
 
-      <div className="ticks"></div>
+            {/* ── Citizen protected routes ───────────── */}
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute requiredRole="citizen">
+                  <CitizenDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/report"
+              element={
+                <ProtectedRoute requiredRole="citizen">
+                  <ReportWizard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/map"
+              element={
+                <ProtectedRoute requiredRole={ALL_ROLES}>
+                  <MapPage />
+                </ProtectedRoute>
+              }
+            />
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+            {/* ── Shared authenticated routes ─────────── */}
+            <Route
+              path="/notifications"
+              element={
+                <ProtectedRoute requiredRole={ALL_ROLES}>
+                  <NotificationsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/profile"
+              element={
+                <ProtectedRoute requiredRole={ALL_ROLES}>
+                  <ProfilePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/issue/:id"
+              element={
+                <ProtectedRoute requiredRole={ALL_ROLES}>
+                  <IssueDetailPage />
+                </ProtectedRoute>
+              }
+            />
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+            {/* ── Leader protected routes ────────────── */}
+            <Route
+              path="/leader"
+              element={
+                <ProtectedRoute requiredRole="leader">
+                  <LeaderDashboard />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* ── Admin protected routes ─────────────── */}
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute requiredRole="admin">
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* ── Catch-all → home ───────────────────── */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </SocketProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  );
 }
-
-export default App

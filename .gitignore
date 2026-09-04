@@ -33,6 +33,7 @@ desktop.ini
 
 # IDE
 .vscode/
+.history/
 .idea/
 *.swp
 *.swo
@@ -67,6 +68,12 @@ QUICK_REFERENCE.md
 backend/QUICK_START.md
 backend/COMPLETE_API_TESTING_GUIDE.md
 
+improvements.md
+srs_text.txt
+TESTING_GUIDE.md
+stitch_design.html
+
+
 # System documentation files (Word)
 *.docx
 *.doc
@@ -79,7 +86,7 @@ NOTES.md
 # Test coverage
 coverage/
 .nyc_output/
-
+frontend/dev-dist/
 # Cache
 .cache/
 .parcel-cache/

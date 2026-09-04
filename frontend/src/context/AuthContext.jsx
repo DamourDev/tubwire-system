@@ -4,10 +4,19 @@
  * Manages user authentication state and session persistence using Local Storage
  */
 
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { jwtDecode } from 'jwt-decode';
 
 const AuthContext = createContext(null);
+
+const normalizeUser = (userData) => {
+  if (!userData) return null;
+
+  return {
+    ...userData,
+    name: userData.name || userData.fullName || 'User'
+  };
+};
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
@@ -23,8 +32,13 @@ export const AuthProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const logoutTimer = useRef(null);
+
   useEffect(() => {
     restoreSession();
+    return () => {
+      if (logoutTimer.current) clearTimeout(logoutTimer.current);
+    };
   }, []);
 
   const restoreSession = () => {
@@ -33,16 +47,23 @@ export const AuthProvider = ({ children }) => {
       
       if (storedToken) {
         const decoded = jwtDecode(storedToken);
+        const timeUntilExpiry = decoded.exp * 1000 - Date.now();
         
-        if (decoded.exp * 1000 < Date.now()) {
+        if (timeUntilExpiry <= 0) {
           logout();
         } else {
           setToken(storedToken);
           
           const storedUser = localStorage.getItem('tubwire_user');
           if (storedUser) {
-            setUser(JSON.parse(storedUser));
+            const parsedUser = normalizeUser(JSON.parse(storedUser));
+            setUser(parsedUser);
             setIsAuthenticated(true);
+            
+            // Set auto-logout timer
+            logoutTimer.current = setTimeout(() => {
+              logout();
+            }, timeUntilExpiry);
           }
         }
       }
@@ -56,12 +77,22 @@ export const AuthProvider = ({ children }) => {
 
   const login = (userData, authToken) => {
     try {
+      const normalizedUser = normalizeUser(userData);
       localStorage.setItem('tubwire_token', authToken);
-      localStorage.setItem('tubwire_user', JSON.stringify(userData));
+      localStorage.setItem('tubwire_user', JSON.stringify(normalizedUser));
       
       setToken(authToken);
-      setUser(userData);
+      setUser(normalizedUser);
       setIsAuthenticated(true);
+
+      const decoded = jwtDecode(authToken);
+      const timeUntilExpiry = decoded.exp * 1000 - Date.now();
+      if (logoutTimer.current) clearTimeout(logoutTimer.current);
+      if (timeUntilExpiry > 0) {
+        logoutTimer.current = setTimeout(() => {
+          logout();
+        }, timeUntilExpiry);
+      }
     } catch (error) {
       console.error('Login error:', error);
       throw error;
@@ -75,11 +106,13 @@ export const AuthProvider = ({ children }) => {
     setToken(null);
     setUser(null);
     setIsAuthenticated(false);
+    if (logoutTimer.current) clearTimeout(logoutTimer.current);
   };
 
   const updateUser = (updatedUserData) => {
-    localStorage.setItem('tubwire_user', JSON.stringify(updatedUserData));
-    setUser(updatedUserData);
+    const normalizedUser = normalizeUser(updatedUserData);
+    localStorage.setItem('tubwire_user', JSON.stringify(normalizedUser));
+    setUser(normalizedUser);
   };
 
   const value = {

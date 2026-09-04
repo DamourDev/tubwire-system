@@ -87,6 +87,11 @@ const issueSchema = new mongoose.Schema(
       default: null,
       trim: true,
     },
+
+    mediaUrls: {
+      type: [String],
+      default: [],
+    },
     
     mediaType: {
       type: String,

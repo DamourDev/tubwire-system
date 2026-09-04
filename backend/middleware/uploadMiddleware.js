@@ -44,6 +44,7 @@ const upload = multer({
 });
 
 export const uploadSingle = upload.single('media');
+export const uploadArray = upload.array('media', 5);
 
 export const handleUploadError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {

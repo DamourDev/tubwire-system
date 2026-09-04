@@ -9,12 +9,15 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import http from 'http';
 
 import connectDB from './config/db.js';
 import { loadLocationData } from './utils/locationLoader.js';
+import { initSocket } from './utils/socket.js';
 import authRoutes from './routes/authRoutes.js';
 import locationRoutes from './routes/locationRoutes.js';
 import issueRoutes from './routes/issueRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
 
 dotenv.config();
 
@@ -22,6 +25,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+const server = http.createServer(app);
+
+// Initialize Socket.io
+initSocket(server);
 
 app.use(cors());
 app.use(express.json());
@@ -40,6 +47,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/locations', locationRoutes);
 app.use('/api/issues', issueRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 app.use((req, res) => {
   res.status(404).json({
@@ -50,7 +58,7 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error('❌ Error:', err.stack);
+  console.error('Error:', err.stack);
   
   res.status(err.status || 500).json({
     status: 'error',
@@ -78,16 +86,16 @@ async function startServer() {
       console.log('📁 Created uploads directory');
     }
 
-    app.listen(PORT, () => {
+    server.listen(PORT, () => {
       console.log(`\n✨ Server is running on port ${PORT}`);
-      console.log(`🌐 API Base URL: http://localhost:${PORT}/api`);
-      console.log(`📁 Static files: http://localhost:${PORT}/uploads`);
-      console.log(`💚 Health check: http://localhost:${PORT}/api/health\n`);
-      console.log('📝 Press CTRL+C to stop the server\n');
+      // console.log(`🌐 API Base URL: http://localhost:${PORT}/api`);
+      // console.log(`📁 Static files: http://localhost:${PORT}/uploads`);
+      // console.log(`💚 Health check: http://localhost:${PORT}/api/health\n`);
+      // console.log('📝 Press CTRL+C to stop the server\n');
     });
 
   } catch (error) {
-    console.error('❌ Failed to start server:', error.message);
+    console.error(' Failed to start server:', error.message);
     process.exit(1);
   }
 }

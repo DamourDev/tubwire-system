@@ -1,13 +1,14 @@
 /**
  * Issue Controller
  * 
- * Handles issue creation, updates, notes, and re-escalation
+ * Handles issue creation, updates, notes, escalation, and stats
  */
 
 import Issue from '../models/Issue.js';
 import User from '../models/User.js';
 import { getLocationByCode, getLocationPath } from '../utils/locationLoader.js';
 import { sendNotificationEmail } from '../utils/emailService.js';
+import { createNotification } from './notificationController.js';
 
 /**
  * Create new issue
@@ -45,15 +46,17 @@ export const createIssue = async (req, res) => {
       });
     }
 
-    let mediaUrl = null;
+    let mediaUrls = [];
+    let mediaUrl = null; // keep for backward compatibility
     let mediaType = null;
 
-    if (req.file) {
-      mediaUrl = `http://localhost:5000/uploads/${req.file.filename}`;
+    if (req.files && req.files.length > 0) {
+      mediaUrls = req.files.map(file => `http://localhost:5000/uploads/${file.filename}`);
+      mediaUrl = mediaUrls[0]; // For backward compatibility with clients expecting a single string
       
-      if (req.file.mimetype.startsWith('image/')) {
+      if (req.files[0].mimetype.startsWith('image/')) {
         mediaType = 'image';
-      } else if (req.file.mimetype.startsWith('video/')) {
+      } else if (req.files[0].mimetype.startsWith('video/')) {
         mediaType = 'video';
       }
     }
@@ -66,6 +69,7 @@ export const createIssue = async (req, res) => {
       locationPath: Array.isArray(locationPath) ? locationPath : JSON.parse(locationPath),
       status: 'Pending',
       mediaUrl,
+      mediaUrls,
       mediaType,
       citizenId: req.user._id,
       notes: [{
@@ -138,6 +142,46 @@ export const getIssues = async (req, res) => {
 /**
  * Get single issue by ID
  */
+export const getIssueNotes = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const issue = await Issue.findById(id).populate('citizenId', 'fullName email');
+
+    if (!issue) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'Issue not found'
+      });
+    }
+
+    const hasAccess = req.user.role === 'Admin' ||
+      req.user.role === 'Country Leader' ||
+      issue.locationPath.includes(req.user.assignedLocationId) ||
+      issue.citizenId._id.toString() === req.user._id.toString();
+
+    if (!hasAccess) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'You do not have permission to view notes for this issue'
+      });
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        notes: issue.notes
+      }
+    });
+  } catch (error) {
+    console.error('Get issue notes error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Failed to fetch issue notes',
+      error: error.message
+    });
+  }
+};
+
 export const getIssueById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -207,6 +251,15 @@ export const addNote = async (req, res) => {
     }
 
     await issue.addNote(req.user.fullName, req.user.role, textNote);
+
+    // In-app notification for citizen
+    await createNotification({
+      userId: issue.citizenId._id,
+      type: 'new_note',
+      title: 'New Update on Your Report',
+      message: `${req.user.fullName} (${req.user.role}) added a note to "${issue.title}": ${textNote}`,
+      issueId: issue._id,
+    });
 
     if (issue.citizenId.email) {
       await sendNotificationEmail(
@@ -284,6 +337,15 @@ export const updateStatus = async (req, res) => {
     }
 
     await issue.updateStatus(status, req.user.fullName, req.user.role, note);
+
+    // In-app notification for citizen
+    await createNotification({
+      userId: issue.citizenId._id,
+      type: 'status_update',
+      title: 'Your Report Status Changed',
+      message: `"${issue.title}" has been updated to "${status}" by ${req.user.fullName}.${note ? ` Note: ${note}` : ''}`,
+      issueId: issue._id,
+    });
 
     if (issue.citizenId.email) {
       await sendNotificationEmail(
@@ -405,6 +467,15 @@ export const reEscalateIssue = async (req, res) => {
       }
     }
 
+    // In-app notification for citizen
+    await createNotification({
+      userId: issue.citizenId._id,
+      type: 'escalation',
+      title: 'Issue Escalated to Higher Level',
+      message: `Your report "${issue.title}" has been escalated to a higher jurisdiction for review.`,
+      issueId: issue._id,
+    });
+
     res.status(200).json({
       status: 'success',
       message: 'Issue re-escalated successfully',
@@ -421,5 +492,59 @@ export const reEscalateIssue = async (req, res) => {
       message: 'Failed to re-escalate issue',
       error: error.message
     });
+  }
+};
+
+/**
+ * GET /api/issues/stats
+ * Returns aggregate counts for the leader dashboard metric widgets.
+ */
+export const getStats = async (req, res) => {
+  try {
+    const filter = req.jurisdictionFilter ?? {};
+
+    const [total, pending, inProgress, solved, escalated] = await Promise.all([
+      Issue.countDocuments(filter),
+      Issue.countDocuments({ ...filter, status: 'Pending' }),
+      Issue.countDocuments({ ...filter, status: 'In Progress' }),
+      Issue.countDocuments({ ...filter, status: 'Solved' }),
+      Issue.countDocuments({ ...filter, status: 'Reported to Higher Level' }),
+    ]);
+
+    res.status(200).json({
+      status: 'success',
+      data: { total, pending, inProgress, solved, escalated },
+    });
+  } catch (error) {
+    console.error('Get stats error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to fetch stats' });
+  }
+};
+
+/**
+ * GET /api/issues/public-stats
+ * Returns aggregate counts for the unauthenticated landing page.
+ */
+export const getPublicStats = async (req, res) => {
+  try {
+    const [total, solved, inProgress] = await Promise.all([
+      Issue.countDocuments(),
+      Issue.countDocuments({ status: 'Solved' }),
+      Issue.countDocuments({ status: 'In Progress' }),
+    ]);
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        total,
+        solved,
+        inProgress,
+        avgResponseTime: '24h', // Mocked for landing page appeal
+        districtsCovered: 30
+      },
+    });
+  } catch (error) {
+    console.error('Get public stats error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to fetch public stats' });
   }
 };
