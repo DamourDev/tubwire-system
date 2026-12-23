@@ -10,6 +10,7 @@
  * - Drag-and-drop / tap-to-upload evidence media (validated by sizeChecker.js)
  * - Fixed submit → POST /api/issues (multipart/form-data)
  * - Success toast + redirect to dashboard
+ * - Map integration for location assistance
  *
  * FIX: Payload now correctly maps to backend-expected fields:
  *   - category    → one of: Water | Road | Electricity | Security | Social Welfare
@@ -73,19 +74,19 @@ function FilePreview({ file, onRemove }) {
   return (
     <div className="relative rounded-lg overflow-hidden border border-outline-variant group bg-surface-container">
       {isVideo ? (
-        <video src={url} className="w-full h-24 object-cover" muted />
+        <video src={url} className="w-full h-20 object-cover" muted />
       ) : (
-        <img src={url} alt={file.name} className="w-full h-24 object-cover" />
+        <img src={url} alt={file.name} className="w-full h-20 object-cover" />
       )}
       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity
                       flex items-center justify-center">
         <button
           type="button"
           onClick={onRemove}
-          className="w-8 h-8 rounded-full bg-error text-on-error flex items-center justify-center"
+          className="w-6 h-6 rounded-full bg-error text-on-error flex items-center justify-center"
           aria-label={`Remove ${file.name}`}
         >
-          <span className="material-symbols-outlined icon-fill" style={{ fontSize: '16px' }}>close</span>
+          <span className="material-symbols-outlined icon-fill" style={{ fontSize: '14px' }}>close</span>
         </button>
       </div>
       <p className="text-xs text-on-surface-variant px-1 pb-1 truncate">{formatFileSize(file.size)}</p>
@@ -109,7 +110,10 @@ export default function ReportWizard() {
     cell:         '',
     village:      '',
   });
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    return localStorage.getItem('sidebarOpen') === 'true';
+  });
 
   const [files, setFiles]         = useState([]);
   const [fileErrors, setFileErrors] = useState([]);
@@ -117,6 +121,8 @@ export default function ReportWizard() {
   const [loading, setLoading]     = useState(false);
   const [toast, setToast]         = useState(false);
   const [formError, setFormError] = useState('');
+  const [showMap, setShowMap] = useState(false);
+  const [userLocation, setUserLocation] = useState(null);
 
   // Location data from API
   const [locData, setLocData] = useState({
@@ -127,6 +133,11 @@ export default function ReportWizard() {
   const [locOptions, setLocOptions] = useState({
     provinces: [], districts: [], sectors: [], cells: [], villages: [],
   });
+
+  // Persist sidebar state
+  useEffect(() => {
+    localStorage.setItem('sidebarOpen', sidebarOpen.toString());
+  }, [sidebarOpen]);
 
   // Fetch provinces on mount
   useEffect(() => {
@@ -218,6 +229,27 @@ export default function ReportWizard() {
     handleFileAdd(e.dataTransfer.files);
   };
 
+  const getUserLocation = () => {
+    if (!navigator.geolocation) {
+      alert('Geolocation is not supported by your browser');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserLocation({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude
+        });
+        setShowMap(true);
+      },
+      (error) => {
+        console.error('Error getting location:', error);
+        alert('Unable to get your location. Please select manually.');
+      }
+    );
+  };
+
   /**
    * Build backend-compatible payload:
    *   - targetJurisdictionLevel: the deepest selected location code
@@ -294,30 +326,38 @@ export default function ReportWizard() {
     }
   };
 
+  const handleSidebarToggle = () => {
+    setSidebarOpen(!sidebarOpen);
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-background font-sans">
       {/* ── Header ───────────────────────────────────── */}
-      <AppHeader variant="subpage" title="Report a New Issue" onMenuClick={() => setSidebarOpen(true)} />
+      <AppHeader variant="subpage" title="Report a New Issue" onMenuClick={handleSidebarToggle} />
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {/* ── Form ─────────────────────────────────────── */}
-      <main className="grow pt-6 pb-28 px-container-padding w-full max-w-3xl mx-auto space-y-5">
-        <form
-          id="report-wizard-form"
-          onSubmit={handleSubmit}
-          encType="multipart/form-data"
-          className="panel-card p-4 sm:p-6 md:p-7 flex flex-col gap-5"
-          noValidate
-        >
-          <div className="rounded-2xl border border-primary/20 bg-brand-soft p-4">
-            <p className="text-label-md font-semibold text-primary">Community reporting made simple</p>
-            <p className="mt-1 text-sm text-on-surface-variant">
-              Share the issue, the location, and evidence so the right office can act quickly.
-            </p>
-          </div>
+      <main className={`grow pt-6 pb-28 px-4 transition-all duration-300 ${sidebarOpen ? 'ml-[280px]' : 'ml-0'}`}>
+        <div className="w-full max-w-3xl mx-auto space-y-6">
+          <form
+            id="report-wizard-form"
+            onSubmit={handleSubmit}
+            encType="multipart/form-data"
+            className="panel-card p-6 flex flex-col gap-6"
+            noValidate
+          >
+            {/* Info Banner */}
+            <div className="rounded-xl border border-primary/20 bg-gradient-to-r from-brand-soft to-primary-container/30 p-4">
+              <p className="text-label-md font-semibold text-primary mb-1">Community Reporting Made Simple</p>
+              <p className="text-sm text-on-surface-variant">
+                Share the issue details, location, and evidence so the right authorities can act quickly.
+              </p>
+            </div>
 
           {/* ── Details section ──────────────────────── */}
-          <section className="space-y-md rounded-2xl border border-outline-variant/60 bg-surface-container-low p-md">
+          <section className="space-y-4 rounded-xl border border-outline-variant/60 bg-surface-container-low p-5">
+            <h3 className="text-headline-sm font-semibold text-on-background mb-3">Issue Details</h3>
+            
             <div>
               <label className="form-label-brand" htmlFor="wizard-title">Issue Title</label>
               <input
@@ -347,7 +387,7 @@ export default function ReportWizard() {
                   ))}
                 </select>
                 <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2
-                                 text-on-surface-variant pointer-events-none" style={{ fontSize: '20px' }}>
+                                 text-on-surface-variant pointer-events-none" style={{ fontSize: '18px' }}>
                   expand_more
                 </span>
               </div>
@@ -366,13 +406,21 @@ export default function ReportWizard() {
             </div>
           </section>
 
-          <hr className="border-t border-surface-variant" />
-
           {/* ── Location section ─────────────────────── */}
-          <section className="space-y-sm rounded-2xl border border-outline-variant/60 bg-surface-container-low p-md">
-            <h2 className="font-display font-semibold text-headline-sm text-on-background mb-sm">
-              Location Details
-            </h2>
+          <section className="space-y-4 rounded-xl border border-outline-variant/60 bg-surface-container-low p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-headline-sm font-semibold text-on-background">
+                Location Details
+              </h3>
+              <button
+                type="button"
+                onClick={getUserLocation}
+                className="btn-secondary text-sm flex items-center gap-2"
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>my_location</span>
+                Use My Location
+              </button>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-sm">
               <CascadeSelect
@@ -550,12 +598,15 @@ export default function ReportWizard() {
             </div>
           )}
         </form>
+        </div>
       </main>
+          
+      
 
       {/* ── Fixed submit button ───────────────────────── */}
-      <div className="fixed bottom-0 left-0 w-full bg-surface-container-lowest border-t border-surface-variant
-                      shadow-[0_-8px_20px_rgba(0,0,0,0.03)] px-container-padding py-md z-40">
-        <div className="max-w-2xl mx-auto">
+      <div className={`fixed bottom-0 left-0 right-0 bg-surface-container-lowest border-t border-surface-variant
+                      shadow-lg px-4 py-4 z-40 transition-all duration-300 ${sidebarOpen ? 'ml-[280px]' : 'ml-0'}`}>
+        <div className="max-w-3xl mx-auto">
           <button
             id="wizard-submit-btn"
             type="submit"
@@ -569,14 +620,14 @@ export default function ReportWizard() {
           >
             {loading ? (
               <>
-                <span className="material-symbols-outlined animate-spin" style={{ fontSize: '22px' }}>
+                <span className="material-symbols-outlined animate-spin" style={{ fontSize: '20px' }}>
                   progress_activity
                 </span>
-                Submitting…
+                Submitting Report…
               </>
             ) : (
               <>
-                <span className="material-symbols-outlined icon-fill" style={{ fontSize: '22px' }}>send</span>
+                <span className="material-symbols-outlined icon-fill" style={{ fontSize: '20px' }}>send</span>
                 Submit Community Report
               </>
             )}
@@ -586,9 +637,9 @@ export default function ReportWizard() {
 
       {/* ── Success toast ─────────────────────────────── */}
       {toast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none
-                        flex items-center gap-sm bg-primary-container text-on-primary-container
-                        px-lg py-sm rounded-full shadow-lg animate-slide-up-fade">
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 pointer-events-none
+                        flex items-center gap-3 bg-primary-container text-on-primary-container
+                        px-6 py-3 rounded-full shadow-lg animate-slide-up-fade">
           <span className="material-symbols-outlined icon-fill" style={{ fontSize: '20px' }}>check_circle</span>
           <span className="font-semibold text-label-md">Report submitted successfully!</span>
         </div>

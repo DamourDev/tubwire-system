@@ -99,73 +99,212 @@ export default function CitizenDashboard() {
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {/* ── Main Canvas ──────────────────────────────── */}
-      <main className="grow px-container-padding max-w-4xl mx-auto w-full space-y-md pt-6">
-
-        {/* Greeting */}
-        <div className="animate-fade-in">
-          <p className="text-label-md text-on-surface-variant">
-            Welcome back, <span className="text-primary font-semibold">{user?.name?.split(' ')[0] ?? 'Citizen'}</span>
-          </p>
-          <p className="text-label-sm text-on-surface-variant">Your community reports</p>
-        </div>
-
-        {/* Filter pills */}
-        <section className="overflow-x-auto no-scrollbar pb-2" aria-label="Filter issues">
-          <div className="flex gap-sm w-max">
-            {FILTERS.map((f) => (
-              <button
-                key={f}
-                id={`filter-${f.toLowerCase().replace(' ', '-')}`}
-                onClick={() => setActiveFilter(f)}
-                className={`filter-pill ${activeFilter === f ? 'filter-pill-active' : 'filter-pill-inactive'}`}
-                aria-pressed={activeFilter === f}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Issue feed */}
-        <section className="space-y-md" aria-label="Issue feed">
-          {error && (
-            <div className="flex items-center gap-2 bg-error-container text-on-error-container
-                            rounded-lg px-md py-sm text-body-md animate-fade-in">
-              <span className="material-symbols-outlined icon-fill" style={{ fontSize: '18px' }}>error</span>
-              {error}
-              <button onClick={fetchIssues} className="ml-auto text-label-md font-semibold underline">Retry</button>
-            </div>
-          )}
-
-          {loading ? (
-            Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
-          ) : issues.length === 0 ? (
-            <div className="panel-card animate-fade-in p-6 text-center">
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-brand-soft text-brand-dark">
-                <span className="material-symbols-outlined" style={{ fontSize: '30px' }}>inbox</span>
+      <main className="grow px-4 max-w-6xl mx-auto w-full space-y-6 pt-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left Column - Main Feed */}
+          <div className="lg:col-span-2 space-y-6">
+            {/* Greeting Section with Stats */}
+            <div className="animate-fade-in bg-gradient-to-r from-brand-soft to-primary-container/30 rounded-2xl p-6">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <p className="text-headline-sm font-semibold text-primary">
+                    Welcome back, {user?.name?.split(' ')[0] ?? 'Citizen'}!
+                  </p>
+                  <p className="text-body-md text-on-surface-variant">Your community dashboard</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-label-sm text-on-surface-variant">Total Reports</p>
+                  <p className="text-headline-md font-bold text-primary">{issues.length}</p>
+                </div>
               </div>
-              <h3 className="text-lg font-semibold text-on-background">No reports yet</h3>
-              <p className="mt-2 text-sm text-on-surface-variant">
-                {activeFilter !== 'All' ? `There are no ${activeFilter.toLowerCase()} issues in your feed right now.` : 'Your community report feed is empty. Share the first issue to get started.'}
-              </p>
-              <button
-                onClick={() => navigate('/report')}
-                className="btn-primary mt-5"
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>add</span>
-                Report your first issue
-              </button>
+              
+              <div className="grid grid-cols-3 gap-4 mt-4">
+                <div className="text-center">
+                  <div className="w-3 h-3 bg-secondary-container rounded-full mx-auto mb-1"></div>
+                  <p className="text-xs text-on-surface-variant">Pending</p>
+                  <p className="text-sm font-semibold">{issues.filter(i => i.status === 'Pending').length}</p>
+                </div>
+                <div className="text-center">
+                  <div className="w-3 h-3 bg-surface-variant rounded-full mx-auto mb-1"></div>
+                  <p className="text-xs text-on-surface-variant">In Progress</p>
+                  <p className="text-sm font-semibold">{issues.filter(i => i.status === 'In Progress').length}</p>
+                </div>
+                <div className="text-center">
+                  <div className="w-3 h-3 bg-primary-container rounded-full mx-auto mb-1"></div>
+                  <p className="text-xs text-on-surface-variant">Resolved</p>
+                  <p className="text-sm font-semibold">{issues.filter(i => i.status === 'Solved').length}</p>
+                </div>
+              </div>
             </div>
-          ) : (
-            issues.map((issue) => (
-              <IssueCard
-                key={issue._id ?? issue.id}
-                issue={issue}
-                onReEscalate={setEscalateIssue}
-              />
-            ))
-          )}
-        </section>
+
+            {/* Filter pills */}
+            <section className="overflow-x-auto no-scrollbar pb-2" aria-label="Filter issues">
+              <div className="flex gap-3 w-max">
+                {FILTERS.map((f) => (
+                  <button
+                    key={f}
+                    id={`filter-${f.toLowerCase().replace(' ', '-')}`}
+                    onClick={() => setActiveFilter(f)}
+                    className={`filter-pill ${activeFilter === f ? 'filter-pill-active' : 'filter-pill-inactive'}`}
+                    aria-pressed={activeFilter === f}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Issue feed */}
+            <section className="space-y-4" aria-label="Issue feed">
+              {error && (
+                <div className="flex items-center gap-2 bg-error-container text-on-error-container
+                                rounded-lg px-4 py-3 text-body-md animate-fade-in">
+                  <span className="material-symbols-outlined icon-fill" style={{ fontSize: '18px' }}>error</span>
+                  {error}
+                  <button onClick={fetchIssues} className="ml-auto text-label-md font-semibold underline">Retry</button>
+                </div>
+              )}
+
+              {loading ? (
+                <div className="space-y-4">
+                  {Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)}
+                </div>
+              ) : issues.length === 0 ? (
+                <div className="panel-card animate-fade-in p-8 text-center">
+                  <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-brand-soft text-brand-dark">
+                    <span className="material-symbols-outlined" style={{ fontSize: '36px' }}>inbox</span>
+                  </div>
+                  <h3 className="text-headline-sm font-semibold text-on-background mb-2">No Reports Found</h3>
+                  <p className="text-body-md text-on-surface-variant mb-6 max-w-sm mx-auto">
+                    {activeFilter !== 'All' 
+                      ? `There are no ${activeFilter.toLowerCase()} issues in your feed right now.` 
+                      : 'Your community report feed is empty. Be the first to report an issue and help improve your neighborhood.'}
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                    <button
+                      onClick={() => navigate('/report')}
+                      className="btn-primary"
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>add</span>
+                      Report First Issue
+                    </button>
+                    <button
+                      onClick={() => navigate('/map')}
+                      className="btn-secondary"
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>map</span>
+                      Browse Map
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {issues.map((issue) => (
+                    <IssueCard
+                      key={issue._id ?? issue.id}
+                      issue={issue}
+                      onReEscalate={setEscalateIssue}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Right Column - Sidebar Info */}
+          <div className="lg:col-span-1 space-y-6">
+            {/* Quick Actions Panel */}
+            <div className="panel-card p-6">
+              <h3 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
+                <span className="material-symbols-outlined icon-fill text-primary">flash_on</span>
+                Quick Actions
+              </h3>
+              <div className="space-y-3">
+                <button
+                  onClick={() => navigate('/report')}
+                  className="w-full btn-primary justify-start"
+                >
+                  <span className="material-symbols-outlined">add_circle</span>
+                  Report New Issue
+                </button>
+                <button
+                  onClick={() => navigate('/map')}
+                  className="w-full btn-secondary justify-start"
+                >
+                  <span className="material-symbols-outlined">map</span>
+                  View Community Map
+                </button>
+                <button
+                  onClick={() => navigate('/notifications')}
+                  className="w-full btn-secondary justify-start"
+                >
+                  <span className="material-symbols-outlined">notifications</span>
+                  Check Updates
+                </button>
+              </div>
+            </div>
+
+            {/* Community Tips Panel */}
+            <div className="panel-card p-6">
+              <h3 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
+                <span className="material-symbols-outlined icon-fill text-secondary">tips_and_updates</span>
+                Community Tips
+              </h3>
+              <div className="space-y-4 text-sm">
+                <div className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-primary mt-0.5" style={{ fontSize: '16px' }}>photo_camera</span>
+                  <div>
+                    <p className="font-medium text-on-background">Include Photos</p>
+                    <p className="text-on-surface-variant">Clear photos help leaders understand and prioritize your issue.</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-primary mt-0.5" style={{ fontSize: '16px' }}>location_on</span>
+                  <div>
+                    <p className="font-medium text-on-background">Precise Location</p>
+                    <p className="text-on-surface-variant">Select the exact location for faster response times.</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="material-symbols-outlined text-primary mt-0.5" style={{ fontSize: '16px' }}>description</span>
+                  <div>
+                    <p className="font-medium text-on-background">Clear Description</p>
+                    <p className="text-on-surface-variant">Detailed descriptions help leaders take appropriate action.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Recent Activity */}
+            <div className="panel-card p-6">
+              <h3 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
+                <span className="material-symbols-outlined icon-fill text-tertiary">history</span>
+                Recent Activity
+              </h3>
+              <div className="space-y-3">
+                {issues.slice(0, 3).map((issue) => (
+                  <div key={issue._id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
+                       onClick={() => navigate(`/issue/${issue._id}`)}>
+                    <div className={`w-3 h-3 rounded-full ${
+                      issue.status === 'Solved' ? 'bg-primary-container' : 
+                      issue.status === 'In Progress' ? 'bg-surface-variant' : 'bg-secondary-container'
+                    }`}></div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-sm truncate">{issue.title}</p>
+                      <p className="text-xs text-on-surface-variant">{issue.status}</p>
+                    </div>
+                    <span className="material-symbols-outlined text-on-surface-variant" style={{ fontSize: '16px' }}>
+                      chevron_right
+                    </span>
+                  </div>
+                ))}
+                {issues.length === 0 && (
+                  <p className="text-sm text-on-surface-variant text-center py-4">No recent activity</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       </main>
 
       {/* ── Floating Action Button ────────────────────── */}

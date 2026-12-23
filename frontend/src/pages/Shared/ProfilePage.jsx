@@ -23,7 +23,14 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    return localStorage.getItem('sidebarOpen') === 'true';
+  });
+
+  // Persist sidebar state
+  useEffect(() => {
+    localStorage.setItem('sidebarOpen', sidebarOpen.toString());
+  }, [sidebarOpen]);
 
   useEffect(() => {
     if (user) {
@@ -73,6 +80,10 @@ export default function ProfilePage() {
     navigate('/login');
   };
 
+  const handleSidebarToggle = () => {
+    setSidebarOpen(!sidebarOpen);
+  };
+
   const initials = user?.name
     ? user.name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
     : 'U';
@@ -81,78 +92,184 @@ export default function ProfilePage() {
 
   return (
     <div className="min-h-screen bg-canvas text-on-background font-sans">
-      <AppHeader variant="subpage" title="Profile" onMenuClick={() => setSidebarOpen(true)} />
+      <AppHeader variant="subpage" title="Profile" onMenuClick={handleSidebarToggle} />
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      <main className="max-w-3xl mx-auto px-4 py-8">
-        <div className="bg-surface-container-lowest rounded-3xl shadow-card border border-outline-variant p-lg">
-          
-          <div className="flex flex-col items-center mb-8">
-            <div className={`w-24 h-24 rounded-full font-display font-bold text-headline-md flex items-center justify-center mb-4
-              ${isLeader ? 'bg-primary-container text-on-primary-container' : 'bg-secondary-container text-on-secondary-container'}`}>
+      <main className={`transition-all duration-300 ${sidebarOpen ? 'ml-[280px]' : 'ml-0'} px-4 py-8`}>
+        <div className="max-w-4xl mx-auto">
+          {/* Profile Header with soft background */}
+          <div className="bg-gradient-to-r from-brand-soft to-primary-container/30 rounded-3xl p-8 mb-8 text-center">
+            <div className={`w-24 h-24 rounded-full font-display font-bold text-headline-md flex items-center justify-center mb-4 mx-auto shadow-lg
+              ${isLeader ? 'bg-primary text-on-primary' : 'bg-secondary-container text-on-secondary-container'}`}>
               {initials}
             </div>
-            <h2 className="text-headline-sm font-semibold">{user?.name}</h2>
-            <p className="text-on-surface-variant flex items-center gap-1 mt-1">
+            <h2 className="text-headline-md font-display font-semibold text-on-background">{user?.name}</h2>
+            <p className="text-on-surface-variant flex items-center justify-center gap-2 mt-2">
               <span className="material-symbols-outlined icon-fill" style={{ fontSize: '18px' }}>badge</span>
               {user?.role || 'Citizen'}
             </p>
           </div>
 
-          {message && <div className="mb-4 bg-brand-soft text-brand-dark p-3 rounded-lg text-sm border border-brand/20">{message}</div>}
-          {error && <div className="mb-4 bg-error-container text-on-error-container p-3 rounded-lg text-sm">{error}</div>}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            {/* Main Profile Form */}
+            <div className="lg:col-span-2">
+              <div className="bg-surface-container-lowest rounded-3xl shadow-card border border-outline-variant p-6 lg:p-8">
+                <div className="mb-6">
+                  <h3 className="text-headline-sm font-display font-semibold mb-2">Personal Information</h3>
+                  <p className="text-on-surface-variant">Update your personal details and contact information</p>
+                </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4 max-w-xl mx-auto">
-            <div>
-              <label className="form-label-brand">Email</label>
-              <input type="email" disabled value={user?.email || ''} className="form-input-brand bg-surface-container opacity-70" />
-              <p className="text-xs text-on-surface-variant mt-1">Email cannot be changed.</p>
-            </div>
-            
-            <div>
-              <label className="form-label-brand">Full Name</label>
-              <input name="fullName" type="text" required value={form.fullName} onChange={handleChange} className="form-input-brand" />
-            </div>
-            
-            <div>
-              <label className="form-label-brand">Phone Number</label>
-              <input name="phoneNumber" type="text" required value={form.phoneNumber} onChange={handleChange} className="form-input-brand" />
+                {message && (
+                  <div className="mb-6 bg-brand-soft text-brand-dark p-4 rounded-xl text-sm border border-brand/20 flex items-start gap-3">
+                    <span className="material-symbols-outlined icon-fill flex-shrink-0 mt-0.5 text-brand">check_circle</span>
+                    <span>{message}</span>
+                  </div>
+                )}
+                
+                {error && (
+                  <div className="mb-6 bg-error-container text-on-error-container p-4 rounded-xl text-sm flex items-start gap-3">
+                    <span className="material-symbols-outlined icon-fill flex-shrink-0 mt-0.5">error</span>
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleSubmit} className="space-y-6">
+                  <div>
+                    <label className="form-label-brand">Email Address</label>
+                    <input 
+                      type="email" 
+                      disabled 
+                      value={user?.email || ''} 
+                      className="form-input-brand bg-surface-container opacity-70 cursor-not-allowed" 
+                    />
+                    <p className="text-xs text-on-surface-variant mt-1 flex items-center gap-1">
+                      <span className="material-symbols-outlined" style={{ fontSize: '12px' }}>lock</span>
+                      Email cannot be changed for security reasons
+                    </p>
+                  </div>
+                  
+                  <div>
+                    <label className="form-label-brand">Full Name</label>
+                    <input 
+                      name="fullName" 
+                      type="text" 
+                      required 
+                      value={form.fullName} 
+                      onChange={handleChange} 
+                      className="form-input-brand" 
+                      placeholder="Enter your full name"
+                    />
+                  </div>
+                  
+                  <div>
+                    <label className="form-label-brand">Phone Number</label>
+                    <input 
+                      name="phoneNumber" 
+                      type="tel" 
+                      required 
+                      value={form.phoneNumber} 
+                      onChange={handleChange} 
+                      className="form-input-brand" 
+                      placeholder="Enter your phone number"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full btn-primary py-3"
+                  >
+                    {loading ? (
+                      <span className="flex items-center justify-center gap-2">
+                        <span className="material-symbols-outlined animate-spin">progress_activity</span>
+                        Saving Changes...
+                      </span>
+                    ) : (
+                      <span className="flex items-center justify-center gap-2">
+                        <span className="material-symbols-outlined icon-fill">save</span>
+                        Save Changes
+                      </span>
+                    )}
+                  </button>
+                </form>
+              </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full btn-primary mt-6"
-            >
-              {loading ? 'Saving...' : 'Save Changes'}
-            </button>
-          </form>
-
-          <div className="mt-8 pt-8 border-t border-outline-variant">
-            <div className="grid gap-3 sm:grid-cols-2 mb-6">
-              <div className="rounded-2xl border border-outline-variant bg-surface-container p-4">
-                <p className="text-label-sm text-on-surface-variant">Account security</p>
-                <div className="mt-3 flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium">Two-factor auth</span>
-                  <span className="inline-flex items-center rounded-full bg-brand-soft px-2 py-1 text-xs font-semibold text-brand">Enabled</span>
+            {/* Side Panel - Account Info */}
+            <div className="space-y-6">
+              {/* Account Status Card */}
+              <div className="bg-surface-container-lowest rounded-2xl shadow-card border border-outline-variant p-6">
+                <h4 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
+                  <span className="material-symbols-outlined icon-fill text-brand">verified_user</span>
+                  Account Status
+                </h4>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-on-surface-variant">Account Status</span>
+                    <span className="inline-flex items-center rounded-full bg-primary-container/30 px-3 py-1 text-xs font-semibold text-primary">
+                      <span className="w-2 h-2 bg-primary rounded-full mr-2"></span>
+                      Active
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-on-surface-variant">Member Since</span>
+                    <span className="text-sm font-medium">
+                      {user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'Unknown'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-on-surface-variant">Role Type</span>
+                    <span className={`text-sm font-medium ${isLeader ? 'text-primary' : 'text-secondary'}`}>
+                      {isLeader ? 'Leadership' : 'Community'}
+                    </span>
+                  </div>
                 </div>
               </div>
-              <div className="rounded-2xl border border-outline-variant bg-surface-container p-4">
-                <p className="text-label-sm text-on-surface-variant">Notifications</p>
-                <div className="mt-3 flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium">Email alerts</span>
-                  <span className="inline-flex items-center rounded-full bg-brand-soft px-2 py-1 text-xs font-semibold text-brand">On</span>
+
+              {/* Quick Actions Card */}
+              <div className="bg-surface-container-lowest rounded-2xl shadow-card border border-outline-variant p-6">
+                <h4 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
+                  <span className="material-symbols-outlined icon-fill text-secondary">settings</span>
+                  Quick Actions
+                </h4>
+                <div className="space-y-3">
+                  <button
+                    onClick={() => navigate(user?.role === 'Citizen' ? '/dashboard' : user?.role === 'Admin' ? '/admin' : '/leader')}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-surface-container transition-colors text-sm flex items-center gap-2"
+                  >
+                    <span className="material-symbols-outlined">dashboard</span>
+                    Go to Dashboard
+                  </button>
+                  <button
+                    onClick={() => navigate('/notifications')}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-surface-container transition-colors text-sm flex items-center gap-2"
+                  >
+                    <span className="material-symbols-outlined">notifications</span>
+                    View Notifications
+                  </button>
+                  {user?.role === 'Citizen' && (
+                    <button
+                      onClick={() => navigate('/report')}
+                      className="w-full text-left px-3 py-2 rounded-lg hover:bg-surface-container transition-colors text-sm flex items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined">add_circle</span>
+                      Report New Issue
+                    </button>
+                  )}
                 </div>
               </div>
-            </div>
 
-            <button
-              onClick={handleLogout}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-error bg-error-container/50 hover:bg-error-container transition-colors font-medium"
-            >
-              <span className="material-symbols-outlined">logout</span>
-              Sign Out
-            </button>
+              {/* Sign Out Card */}
+              <div className="bg-surface-container-lowest rounded-2xl shadow-card border border-outline-variant p-6">
+                <button
+                  onClick={handleLogout}
+                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-error bg-error-container/50 hover:bg-error-container transition-colors font-medium"
+                >
+                  <span className="material-symbols-outlined">logout</span>
+                  Sign Out
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </main>

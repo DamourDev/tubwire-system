@@ -99,16 +99,24 @@ export default function Sidebar({ isOpen, onClose }) {
   };
 
   const portalLabel = roleType === 'admin'
-    ? '🛡️ Admin Portal'
+    ? 'Admin Portal'
     : roleType === 'leader'
-      ? '🏛️ Leader Portal'
-      : '👤 Citizen Portal';
+      ? 'Leader Portal'
+      : 'Citizen Portal';
+
+  // Don't close sidebar automatically to maintain persistence
+  const handleLinkClick = () => {
+    // Keep sidebar open on desktop, close on mobile
+    if (window.innerWidth < 1024) {
+      onClose();
+    }
+  };
 
   return (
     <>
       {/* Backdrop overlay */}
       <div
-        className={`fixed inset-0 z-60 bg-emerald-950/10 backdrop-blur-[2px] transition-opacity duration-200 ${
+        className={`fixed inset-0 z-60 bg-emerald-950/10 backdrop-blur-[2px] transition-opacity duration-200 lg:hidden ${
           isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
         onClick={onClose}
@@ -123,15 +131,15 @@ export default function Sidebar({ isOpen, onClose }) {
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Header / Profile section */}
-        <div className="p-container-padding bg-surface-bright border-b border-outline-variant">
+        {/* Header / Profile section with soft background */}
+        <div className="p-container-padding bg-gradient-to-br from-surface-bright to-surface-container-low border-b border-outline-variant">
           <div className="flex items-start justify-between mb-4">
             <div className={`w-12 h-12 rounded-full font-display font-bold text-lg flex items-center justify-center shadow-sm ${roleBadgeClass}`}>
               {initials}
             </div>
             <button
               onClick={onClose}
-              className="w-10 h-10 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors active:scale-95"
+              className="w-10 h-10 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors active:scale-95 lg:hidden"
               aria-label="Close sidebar"
             >
               <span className="material-symbols-outlined">close</span>
@@ -148,9 +156,12 @@ export default function Sidebar({ isOpen, onClose }) {
           </div>
         </div>
 
-        {/* Role label section */}
-        <div className={`px-container-padding py-2 border-b border-outline-variant ${isLeaderOrAdmin ? 'bg-primary-container/20' : 'bg-secondary-container/20'}`}>
-          <p className={`text-xs font-semibold uppercase tracking-wider ${isLeaderOrAdmin ? 'text-primary' : 'text-on-surface-variant'}`}>
+        {/* Role label section with soft background */}
+        <div className={`px-container-padding py-3 border-b border-outline-variant ${isLeaderOrAdmin ? 'bg-primary-container/20' : 'bg-secondary-container/20'}`}>
+          <p className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-2 ${isLeaderOrAdmin ? 'text-primary' : 'text-on-surface-variant'}`}>
+            <span className="material-symbols-outlined icon-fill" style={{ fontSize: '16px' }}>
+              {roleType === 'admin' ? 'admin_panel_settings' : roleType === 'leader' ? 'business_center' : 'person'}
+            </span>
             {portalLabel}
           </p>
         </div>
@@ -163,7 +174,7 @@ export default function Sidebar({ isOpen, onClose }) {
               <Link
                 key={`${link.label}`}
                 to={`${link.path}${link.search}`}
-                onClick={onClose}
+                onClick={handleLinkClick}
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
                   active
                     ? 'bg-brand-soft text-brand-dark font-semibold shadow-sm'
@@ -179,8 +190,8 @@ export default function Sidebar({ isOpen, onClose }) {
           })}
         </nav>
 
-        {/* Footer actions */}
-        <div className="p-4 border-t border-outline-variant bg-surface-bright">
+        {/* Footer actions with soft background */}
+        <div className="p-4 border-t border-outline-variant bg-gradient-to-br from-surface-bright to-surface-container-low">
           <button
             onClick={() => {
               onClose();

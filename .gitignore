@@ -1,27 +1,110 @@
-# Dependencies
+# ==========================================
+# TUBWIRE SYSTEM - Git Ignore Rules
+# ==========================================
+
+# Node.js dependencies
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-package-lock.json
+lerna-debug.log*
+.pnpm-debug.log*
 
-# Environment Variables
+# Environment variables and configuration
 .env
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
+config/config.json
+config/production.json
 
-# Database
+# Database files
 *.db
 *.sqlite
 *.sqlite3
+data/
+database/
+backup/
+dumps/
 
 # Logs
 logs/
 *.log
+combined.log
+error.log
+access.log
 
-# OS Files
+# Runtime data
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory used by tools like istanbul
+coverage/
+*.lcov
+.nyc_output
+
+# Instrumentation and profiling
+.vscode-test
+*.cpuprofile
+*.heapprofile
+*.tsbuildinfo
+
+# Dependency directories
+jspm_packages/
+
+# TypeScript cache
+*.tsbuildinfo
+
+# Optional npm cache directory
+.npm
+
+# Optional eslint cache
+.eslintcache
+
+# Microbundle cache
+.rpt2_cache/
+.rts2_cache_cjs/
+.rts2_cache_es/
+.rts2_cache_umd/
+
+# Optional REPL history
+.node_repl_history
+
+# Output of 'npm pack'
+*.tgz
+
+# Yarn Integrity file
+.yarn-integrity
+
+# parcel-bundler cache (https://parceljs.org/)
+.cache
+.parcel-cache
+
+# Next.js build output
+.next
+out
+
+# Nuxt.js build / generate output
+.nuxt
+dist
+
+# Gatsby files
+.cache/
+public
+
+# Storybook build outputs
+.out
+.storybook-out
+
+# Temporary folders
+tmp/
+temp/
+.tmp/
+
+# OS generated files
 .DS_Store
 .DS_Store?
 ._*
@@ -30,67 +113,131 @@ logs/
 ehthumbs.db
 Thumbs.db
 desktop.ini
+$RECYCLE.BIN/
 
-# IDE
+# IDE and Editor files
 .vscode/
-.history/
 .idea/
 *.swp
 *.swo
 *~
 .project
-.classpath
 .settings/
+.classpath
 
 # Build outputs
-dist/
 build/
-.next/
-out/
+dist/
+public/build/
+*.min.js
+*.min.css
 
-# Temporary files
-tmp/
-temp/
-*.tmp
-
-# Uploads (media files - keep structure but not content)
-backend/uploads/*
-!backend/uploads/.gitkeep
-
-# Documentation (internal/temporary)
+# Documentation that shouldn't be versioned
 improvements.md
-PHASE_5_6_COMPLETE.md
-IMPLEMENTATION_COMPLETE.md
-ES_MODULES_MIGRATION_SUMMARY.md
-VERIFICATION_CHECKLIST.md
-README_FINAL.md
-QUICK_REFERENCE.md
-backend/QUICK_START.md
-backend/COMPLETE_API_TESTING_GUIDE.md
+implementation_plan.md
+tubwire-system-srs-v2.docx
+design_notes.md
+meeting_notes.md
 
-improvements.md
-srs_text.txt
-TESTING_GUIDE.md
-stitch_design.html
+# Media uploads (development only)
+uploads/
+media/
+files/
+images/temp/
 
-
-# System documentation files (Word)
-*.docx
-*.doc
-
-# Development notes
-notes.txt
-todo.txt
-NOTES.md
-
-# Test coverage
+# Test files
+test-results/
 coverage/
-.nyc_output/
-frontend/dev-dist/
-# Cache
-.cache/
-.parcel-cache/
+*.test.js.snap
 
-# Lock files (keep package.json only)
+# Local development files
+.local
+.dev
+*.local
+
+# Package manager locks (keep package.json but ignore lock files for flexibility)
+package-lock.json
 yarn.lock
 pnpm-lock.yaml
+
+# SSL certificates and keys
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+certs/
+ssl/
+
+# Backup files
+*.bak
+*.backup
+*.old
+*~
+
+# History and version control
+.history/
+.svn/
+
+# Docker
+.dockerignore
+Dockerfile.dev
+docker-compose.override.yml
+
+# AWS and Cloud deployment
+.aws/
+.gcp/
+*.pem
+
+# Local storage and cache
+.cache/
+storage/
+cache/
+
+# Testing
+test-results/
+playwright-report/
+test-results/
+coverage/
+
+# Miscellaneous
+*.tgz
+*.tar.gz
+*.zip
+*.rar
+*.7z
+
+# Frontend specific
+frontend/dist/
+frontend/build/
+frontend/.vite/
+frontend/public/uploads/
+
+# Backend specific
+backend/uploads/
+backend/logs/
+backend/dist/
+backend/build/
+
+# Ignore any personal notes or drafts
+personal_notes.md
+drafts/
+scratch/
+todo.md
+notes.txt
+
+# System and temp files
+*.tmp
+*.swp
+*.swo
+*~.nib
+*.sublime-project
+*.sublime-workspace
+
+
+TESTING_GUIDE.md
+frontend/dev-dist/
+inspection.md
+srs_text.txt
+stitch_design.html
+tubwire-development-roadmap.docx
