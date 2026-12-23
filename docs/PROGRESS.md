@@ -112,3 +112,25 @@ Cell count is **2,149** in both `rwanda_hierarchy.json` and `data.json` (5 provi
 - Frontend (nothing here has been wired up yet): subordinate create/list/activate screens for leaders; Admin directory + bootstrap checklist; delegate control on the issue page; "similar open issues" panel and "me too" button in the report wizard (`/issues/nearby-open`, `/issues/:id/upvote`, `sort=upvotes`); CSV export button (`/issues/export.csv`, needs an authenticated download, not a plain link); consume `Archived`, confirm/re-escalate/escalate, `trackingId`, `avgResponseTimeHours`, `assignedTo`, absolute Cloudinary media URLs alongside relative `/uploads/` ones, and `.env` for API/socket URLs
 - Escalating an assigned ticket does not clear `assignedTo`; decide whether it should
 - Decide whether to clear the 2,149th-cell discrepancy in the location data
+
+## Frontend foundation
+
+**Theme.** All design tokens live in `frontend/src/index.css` under `@theme` (Tailwind v4, CSS-first). Added semantic tokens: `navy`, `success`, `archived`, `danger`, `warning-container`, plus a `.btn-cta` amber button, a global `:focus-visible` ring and `@media print` rules (`.no-print`). `frontend/tailwind.config.js` (dead v3 config, no `@config` reference) was deleted; `postcss` and `autoprefixer` were removed from `package.json` (nothing imported them).
+
+**`frontend/dev-dist/`.** It is generated output of `vite-plugin-pwa` (`devOptions.enabled: true` in `vite.config.js` is still active) and is git-ignored. Not an old artifact; it is rebuilt by `npm run dev`.
+
+**Env / media.** `services/api.js` reads `VITE_API_URL` (default `http://localhost:5000/api`) and exports `getApiOrigin()`; `SocketContext` uses `VITE_SOCKET_URL || getApiOrigin()`. `utils/media.js`: `resolveMediaUrl(url)` (keeps `http(s):`, `blob:`, `data:`; prefixes `/uploads/...` with the API origin) and `isVideoUrl(url, mediaType)`. `utils/imageCompressor.js`: `compressImage(file)` (JPEG/PNG only, skips files under 1 MB, resizes past 1920 px, re-encodes toward 4 MB, returns the original on failure or when not smaller). `utils/sizeChecker.js` keeps 5 MB image / 25 MB video limits and now also checks the extension.
+
+**Upload progress convention.** `api.post(url, formData, { onUploadProgress: progressHandler(setPercent) })` with `progressHandler` from `utils/sizeChecker.js` (calls back with 0–100).
+
+**Contexts and shared components.** Provider order in `App.jsx`: `ToastProvider` > `AuthProvider` > `LanguageProvider` > `SocketProvider`.
+- `ToastContext`: `useToast()` gives `success/error/warning/info(message)`, `toast`, `dismiss`.
+- `LanguageContext`: `useLanguage()` gives `t(key, fallback, params)`, `lang`, `setLang` (also `PUT /auth/profile`, error toast on failure), `hydrateLang`. Dictionary in `src/i18n/translations.js` (`en`/`rw`), persisted as `tubwire_lang`, synced from `user.preferredLanguage`. `register` ignores a language, so `RegisterPage` saves it with a follow-up profile call.
+- `components/common`: `Skeleton` (`variant` card/kpi/detail, plus `SkeletonBlock`), `EmptyState`, `StatusBadge` (all 5 statuses, icon + text + color; same props as before), `SlaBadge` (`status`, `createdAt`), `MediaLightbox` (`url`, `mediaType`, `onClose`), `LanguageToggle`, `TextField`, `PasswordToggle`.
+- `components/layout`: `AppShell` (desktop collapsible sidebar + top header, mobile top bar + bottom nav with unread badge), `navConfig.js` (role nav), `useUnreadCount`. `Sidebar` (drawer) and `AppHeader` keep their props and now use i18n and the language toggle, so untouched pages still work.
+
+**Screens done:** Landing (live `GET /issues/public-stats`; `avgResponseTimeHours` null shows "Building baseline"), Login, Register, Profile (cascading `/locations/*` default location, saved through `PUT /auth/profile`).
+
+**Remaining frontend work.** Move Citizen portal + Map to `AppShell` (dashboard, report wizard with default-location pre-fill, issue detail, notifications), then Leader, Team and Admin portals. Those pages still use the drawer `Sidebar` and have existing ESLint errors.
+
+**Remaining backend item.** Clear `assignedTo` when an issue is escalated or re-escalated above the assignee's tier.

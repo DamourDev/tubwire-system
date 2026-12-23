@@ -9,6 +9,24 @@ const MAX_VIDEO_SIZE = 25 * 1024 * 1024; // 25MB
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png'];
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/3gpp'];
+const ALLOWED_IMAGE_EXT = ['.jpg', '.jpeg', '.png'];
+const ALLOWED_VIDEO_EXT = ['.mp4', '.mov', '.3gp'];
+
+export const LIMITS = { MAX_IMAGE_SIZE, MAX_VIDEO_SIZE };
+
+const extensionOf = (name = '') => {
+  const i = name.lastIndexOf('.');
+  return i < 0 ? '' : name.slice(i).toLowerCase();
+};
+
+/**
+ * Axios `onUploadProgress` helper: `onUploadProgress: progressHandler(setPct)`
+ * calls `cb(0..100)` as bytes are sent.
+ */
+export const progressHandler = (cb) => (event) => {
+  if (!event?.total) return;
+  cb(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+};
 
 /**
  * Validate file size and type before upload
@@ -21,8 +39,9 @@ export const validateFile = (file) => {
     };
   }
 
-  const isImage = ALLOWED_IMAGE_TYPES.includes(file.type);
-  const isVideo = ALLOWED_VIDEO_TYPES.includes(file.type);
+  const ext = extensionOf(file.name);
+  const isImage = ALLOWED_IMAGE_TYPES.includes(file.type) && ALLOWED_IMAGE_EXT.includes(ext);
+  const isVideo = ALLOWED_VIDEO_TYPES.includes(file.type) && ALLOWED_VIDEO_EXT.includes(ext);
 
   if (!isImage && !isVideo) {
     return {

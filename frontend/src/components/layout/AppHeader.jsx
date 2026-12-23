@@ -12,9 +12,12 @@
  *  - On scroll (>10px): brand green bg with white text
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import AuthContext from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
+import LanguageToggle from '../common/LanguageToggle';
+import useUnreadCount from './useUnreadCount';
 
 export default function AppHeader({
   variant = 'public',    // 'public' | 'auth' | 'dashboard' | 'subpage'
@@ -24,16 +27,12 @@ export default function AppHeader({
   const [scrolled, setScrolled] = useState(false);
   const navigate = useNavigate();
 
-  // Try to get auth context, but don't crash on public pages
-  let user = null;
-  let logout = null;
-  try {
-    const auth = useAuth();
-    user = auth.user;
-    logout = auth.logout;
-  } catch {
-    // Not inside AuthProvider — fine for public pages
-  }
+  // Optional auth: public pages render outside a signed-in session.
+  const auth = useContext(AuthContext);
+  const user = auth?.user ?? null;
+  const logout = auth?.logout ?? null;
+  const { t } = useLanguage();
+  const unread = useUnreadCount(variant === 'dashboard' && !!user);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 10);
@@ -70,21 +69,22 @@ export default function AppHeader({
             </span>
             <div>
               <p className={`text-lg font-bold tracking-tight transition-colors ${logoText}`}>TUBWIRE</p>
-              <p className={`text-[10px] uppercase tracking-wider font-semibold transition-colors ${textSecondary}`}>Civic Action</p>
+              <p className={`text-[10px] uppercase tracking-wider font-semibold transition-colors ${textSecondary}`}>{t('brand.tag')}</p>
             </div>
           </Link>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <LanguageToggle tone={scrolled ? 'dark' : 'light'} />
             <Link
               to="/login"
-              className={`text-sm font-semibold transition-colors ${scrolled ? 'text-on-primary hover:text-white' : 'text-on-surface hover:text-brand'}`}
+              className={`hidden text-sm font-semibold transition-colors sm:inline ${scrolled ? 'text-on-primary hover:text-white' : 'text-on-surface hover:text-brand'}`}
             >
-              Sign in
+              {t('landing.signIn')}
             </Link>
             <Link
               to="/register"
-              className={`rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition-all hover:-translate-y-0.5 ${scrolled ? 'bg-white text-brand hover:bg-brand-soft hover:shadow-md' : 'bg-brand text-on-primary hover:bg-brand-dark hover:shadow-md'}`}
+              className="rounded-lg bg-cta px-4 py-2 text-sm font-bold text-cta-text shadow-sm transition-all hover:bg-cta-hover"
             >
-              Get Started
+              {t('landing.getStarted')}
             </Link>
           </div>
         </div>
@@ -96,13 +96,15 @@ export default function AppHeader({
   if (variant === 'auth') {
     return (
       <header className={`${base} ${scrollClasses}`}>
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-center px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <span className="w-16" aria-hidden="true" />
           <Link to="/" className="flex items-center gap-3">
             <span className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-colors ${scrolled ? 'bg-white text-brand' : 'bg-brand text-on-primary'}`}>
               TW
             </span>
             <span className={`text-lg font-semibold tracking-tight transition-colors ${logoText}`}>TUBWIRE</span>
           </Link>
+          <LanguageToggle tone={scrolled ? 'dark' : 'light'} />
         </div>
       </header>
     );
@@ -133,11 +135,11 @@ export default function AppHeader({
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {leftButton}
 
-          <h1 className={`font-display font-semibold text-lg absolute left-1/2 -translate-x-1/2 whitespace-nowrap transition-colors ${textPrimary}`}>
+          <h1 className={`font-display font-semibold text-lg absolute left-1/2 -translate-x-1/2 max-w-[40%] truncate text-center transition-colors ${textPrimary}`}>
             {title}
           </h1>
 
-          <div className="w-10" aria-hidden="true" />
+          <LanguageToggle tone={scrolled ? 'dark' : 'light'} />
         </div>
       </header>
     );
@@ -166,6 +168,17 @@ export default function AppHeader({
         </div>
 
         <div className="flex items-center gap-3">
+          <LanguageToggle tone={scrolled ? 'dark' : 'light'} />
+          <Link
+            to="/notifications"
+            className={`relative flex h-9 w-9 items-center justify-center rounded-full ${hoverBg} ${textPrimary}`}
+            aria-label={`${t('nav.notifications')}${unread ? ` (${unread})` : ''}`}
+          >
+            <span className="material-symbols-outlined">notifications</span>
+            {unread > 0 && (
+              <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">{unread > 99 ? '99+' : unread}</span>
+            )}
+          </Link>
           {displayName && (
             <span className={`text-sm font-medium hidden md:inline transition-colors ${textSecondary}`}>
               {displayName}

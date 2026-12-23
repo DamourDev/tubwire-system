@@ -10,57 +10,18 @@
 import { useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-
-const LEADER_ROLES = [
-  'Cell Leader',
-  'Sector Leader',
-  'District Leader',
-  'Province Leader',
-  'Country Leader',
-];
-
-const CITIZEN_NAV = [
-  { label: 'Dashboard',     icon: 'dashboard',     path: '/dashboard',     search: '' },
-  { label: 'Report Issue',  icon: 'add_circle',    path: '/report',        search: '' },
-  { label: 'Map',           icon: 'map',           path: '/map',           search: '' },
-  { label: 'Notifications', icon: 'notifications', path: '/notifications', search: '' },
-  { label: 'Profile',       icon: 'person',        path: '/profile',       search: '' },
-];
-
-const LEADER_NAV = [
-  { label: 'Overview',         icon: 'space_dashboard', path: '/leader',        search: '' },
-  { label: 'Issue Reports',    icon: 'assignment',      path: '/leader',        search: '?tab=reports' },
-  { label: 'Escalated Issues', icon: 'arrow_upward',    path: '/leader',        search: '?tab=escalated' },
-  { label: 'Notifications',    icon: 'notifications',   path: '/notifications', search: '' },
-  { label: 'Profile',          icon: 'person',          path: '/profile',       search: '' },
-];
-
-const ADMIN_NAV = [
-  { label: 'Admin Panel',   icon: 'admin_panel_settings', path: '/admin',         search: '' },
-  { label: 'Map',           icon: 'map',                  path: '/map',           search: '' },
-  { label: 'Notifications', icon: 'notifications',        path: '/notifications', search: '' },
-  { label: 'Profile',       icon: 'person',               path: '/profile',       search: '' },
-];
-
-function getNavLinks(role) {
-  if (role === 'Admin') return ADMIN_NAV;
-  if (LEADER_ROLES.includes(role)) return LEADER_NAV;
-  return CITIZEN_NAV;
-}
-
-function getRoleType(role) {
-  if (role === 'Admin') return 'admin';
-  if (LEADER_ROLES.includes(role)) return 'leader';
-  return 'citizen';
-}
+import { useLanguage } from '../../context/LanguageContext';
+import LanguageToggle from '../common/LanguageToggle';
+import { getNavItems, getRoleType, initialsOf, isNavActive } from './navConfig';
 
 export default function Sidebar({ isOpen, onClose }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
+  const { t } = useLanguage();
   const roleType = getRoleType(user?.role);
-  const navLinks = getNavLinks(user?.role);
+  const navLinks = getNavItems(user?.role);
 
   // Prevent background scrolling when open
   useEffect(() => {
@@ -75,9 +36,7 @@ export default function Sidebar({ isOpen, onClose }) {
   }, [isOpen]);
 
   const userName = user?.name || user?.fullName || 'User';
-  const initials = userName
-    ? userName.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
-    : 'U';
+  const initials = initialsOf(userName);
 
   const roleLabel = user?.role ?? 'Citizen';
 
@@ -87,22 +46,9 @@ export default function Sidebar({ isOpen, onClose }) {
     ? 'bg-primary-container text-on-primary-container'
     : 'bg-secondary-container text-on-secondary-container';
 
-  // Active link detection using both pathname and search
-  const isLinkActive = (link) => {
-    if (location.pathname !== link.path) return false;
-    // If the link has a search param, compare it
-    if (link.search) return location.search === link.search;
-    // If no search param on link, it's active only when there's no search param either
-    // Exception: the "Overview" item on /leader with no search is active when there's no tab param
-    if (link.path === '/leader' && !link.search) return !location.search;
-    return true;
-  };
+  const isLinkActive = (link) => isNavActive(link, location);
 
-  const portalLabel = roleType === 'admin'
-    ? 'Admin Portal'
-    : roleType === 'leader'
-      ? 'Leader Portal'
-      : 'Citizen Portal';
+  const portalLabel = t(`nav.portal.${roleType}`);
 
   // Don't close sidebar automatically to maintain persistence
   const handleLinkClick = () => {
@@ -166,13 +112,18 @@ export default function Sidebar({ isOpen, onClose }) {
           </p>
         </div>
 
+        <div className="flex items-center justify-between border-b border-outline-variant px-container-padding py-2">
+          <span className="text-xs font-semibold text-on-surface-variant">{t('common.language')}</span>
+          <LanguageToggle />
+        </div>
+
         {/* Navigation Links */}
         <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-1">
           {navLinks.map((link) => {
             const active = isLinkActive(link);
             return (
               <Link
-                key={`${link.label}`}
+                key={`${t(link.key)}`}
                 to={`${link.path}${link.search}`}
                 onClick={handleLinkClick}
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
@@ -184,7 +135,7 @@ export default function Sidebar({ isOpen, onClose }) {
                 <span className={`material-symbols-outlined ${active ? 'icon-fill text-brand' : ''}`}>
                   {link.icon}
                 </span>
-                <span>{link.label}</span>
+                <span>{t(link.key)}</span>
               </Link>
             );
           })}
@@ -201,7 +152,7 @@ export default function Sidebar({ isOpen, onClose }) {
             className="flex items-center gap-3 w-full px-4 py-3 rounded-xl text-on-surface-variant hover:bg-error-container hover:text-error font-medium transition-colors"
           >
             <span className="material-symbols-outlined">logout</span>
-            <span>Sign Out</span>
+            <span>{t('nav.logout')}</span>
           </button>
         </div>
       </aside>

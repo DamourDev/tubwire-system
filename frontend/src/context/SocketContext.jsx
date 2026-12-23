@@ -1,37 +1,33 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext';
+import { getApiOrigin } from '../services/api';
 
 const SocketContext = createContext(null);
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useSocket = () => {
   return useContext(SocketContext);
 };
 
 export const SocketProvider = ({ children }) => {
-  const [socket, setSocket] = useState(null);
   const { token, isAuthenticated } = useAuth();
 
-  useEffect(() => {
-    let newSocket;
-    if (isAuthenticated && token) {
-      newSocket = io('http://localhost:5000', {
-        auth: { token },
-      });
-
-      newSocket.on('connect', () => {
-        console.log('Socket connected:', newSocket.id);
-      });
-
-      setSocket(newSocket);
-    }
-
-    return () => {
-      if (newSocket) {
-        newSocket.disconnect();
-      }
-    };
+  const socket = useMemo(() => {
+    if (!isAuthenticated || !token) return null;
+    return io(import.meta.env.VITE_SOCKET_URL || getApiOrigin(), {
+      auth: { token },
+      autoConnect: false,
+    });
   }, [isAuthenticated, token]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    socket.connect();
+    return () => {
+      socket.disconnect();
+    };
+  }, [socket]);
 
   return (
     <SocketContext.Provider value={socket}>

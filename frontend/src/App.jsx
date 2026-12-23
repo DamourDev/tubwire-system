@@ -13,6 +13,8 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
+import { ToastProvider } from './context/ToastContext';
+import { LanguageProvider } from './context/LanguageContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
 
 // Unauthenticated pages
@@ -41,7 +43,9 @@ const ALL_ROLES = ['citizen', 'leader', 'admin'];
 export default function App() {
   return (
     <BrowserRouter>
+      <ToastProvider>
       <AuthProvider>
+        <LanguageProvider>
         <SocketProvider>
           <Routes>
             {/* ── Public routes ──────────────────────── */}
@@ -125,7 +129,9 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </SocketProvider>
+        </LanguageProvider>
       </AuthProvider>
+      </ToastProvider>
     </BrowserRouter>
   );
 }

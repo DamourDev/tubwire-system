@@ -72,6 +72,20 @@
   --color-cta-hover: #e8950f;
   --color-cta-text: #684000;
 
+  /* Civic Utility semantic tokens */
+  --color-navy: #0f1f3a;
+  --color-navy-soft: #e8edf6;
+  --color-success: #047857;
+  --color-success-container: #d1fae5;
+  --color-on-success-container: #064e3b;
+  --color-archived: #475569;
+  --color-archived-container: #e2e8f0;
+  --color-danger: #b91c1c;
+  --color-danger-container: #fee2e2;
+  --color-on-danger-container: #7f1d1d;
+  --color-warning-container: #fef3c7;
+  --color-on-warning-container: #78350f;
+
   --font-sans: 'Inter', sans-serif;
   --font-display: 'Plus Jakarta Sans', sans-serif;
   
@@ -89,6 +103,7 @@
   --animate-fade-in: fadeIn 0.25s ease-out both;
   --animate-scale-in: scaleIn 0.2s ease-out both;
   --animate-shimmer: shimmer 1.5s infinite linear;
+  --animate-toast-in: toastIn 0.25s cubic-bezier(0.16,1,0.3,1) both;
 }
 
 @keyframes slideUpFade {
@@ -107,6 +122,10 @@
 @keyframes scaleIn {
   from { opacity: 0; transform: scale(0.95); }
   to   { opacity: 1; transform: scale(1); }
+}
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 @keyframes shimmer {
   0%   { background-position: -200% 0; }
@@ -191,6 +210,13 @@
     cursor: pointer;
   }
   
+  /* Smooth, visible keyboard focus ring */
+  :focus-visible {
+    outline: 2px solid var(--color-navy);
+    outline-offset: 2px;
+    transition: outline-offset 0.15s ease;
+  }
+
   button:disabled, input:disabled, [aria-disabled="true"] {
     cursor: not-allowed;
   }
@@ -231,6 +257,14 @@
     @apply inline-flex items-center justify-center gap-2 rounded-xl border border-outline-variant
            bg-surface text-on-surface px-4 py-2.5 font-semibold text-sm
            transition-all duration-200 hover:bg-surface-container active:scale-[0.98];
+  }
+
+  /* Amber primary call-to-action */
+  .btn-cta {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5
+           bg-cta text-cta-text font-bold text-sm shadow-sm
+           transition-all duration-200 hover:bg-cta-hover active:scale-[0.98]
+           disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .panel-card {
@@ -313,4 +347,13 @@
 .radio-custom:focus-visible {
   outline: 2px solid #004532;
   outline-offset: 2px;
+}
+
+/* ── Print ───────────────────────────────────────────── */
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  .panel-card, .shadow-card { box-shadow: none !important; border-color: #999 !important; }
+  a[href]::after { content: none !important; }
+  main { margin: 0 !important; padding: 0 !important; }
 }

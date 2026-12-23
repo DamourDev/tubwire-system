@@ -1,13 +1,20 @@
 /**
  * API Service
- * 
- * Axios client configured with automatic JWT token injection via interceptor
+ *
+ * Axios client with automatic JWT injection and 401 cleanup.
+ * Upload progress convention: pass `onUploadProgress: progressHandler(setPct)`
+ * from utils/sizeChecker.js in the request config.
  */
 
 import axios from 'axios';
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+
+/** Server origin (the API URL without its trailing `/api`). */
+export const getApiOrigin = () => API_URL.replace(/\/+$/, '').replace(/\/api$/, '');
+
 const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: API_URL,
   headers: {
     'Content-Type': 'application/json'
   }
@@ -16,32 +23,26 @@ const api = axios.create({
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('tubwire_token');
-    
+
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
-    
+
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
 api.interceptors.response.use(
-  (response) => {
-    return response;
-  },
+  (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const onAuthPage = ['/login', '/register'].includes(window.location.pathname);
+    if (error.response?.status === 401 && !onAuthPage) {
       localStorage.removeItem('tubwire_token');
       localStorage.removeItem('tubwire_user');
-      
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
-      }
+      window.location.href = '/login';
     }
-    
+
     return Promise.reject(error);
   }
 );
