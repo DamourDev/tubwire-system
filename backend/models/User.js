@@ -66,6 +66,25 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null,
+    },
+
+    isActive: {
+      type: Boolean,
+      default: true
+    },
+
+    preferredLanguage: {
+      type: String,
+      enum: ['en', 'rw'],
+      default: 'en'
+    },
+
+    defaultLocation: {
+      province: { type: String, default: null },
+      district: { type: String, default: null },
+      sector: { type: String, default: null },
+      cell: { type: String, default: null },
+      village: { type: String, default: null }
     }
   },
   {

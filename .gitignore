@@ -23,7 +23,6 @@ config/production.json
 *.db
 *.sqlite
 *.sqlite3
-data/
 database/
 backup/
 dumps/
@@ -93,7 +92,6 @@ dist
 
 # Gatsby files
 .cache/
-public
 
 # Storybook build outputs
 .out
@@ -155,10 +153,7 @@ coverage/
 .dev
 *.local
 
-# Package manager locks (keep package.json but ignore lock files for flexibility)
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
+# Lock files are committed (package-lock.json) so installs are reproducible
 
 # SSL certificates and keys
 *.pem
@@ -241,3 +236,5 @@ inspection.md
 srs_text.txt
 stitch_design.html
 tubwire-development-roadmap.docx
+# Local prompt drafts
+phase*.md

@@ -5,6 +5,7 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { originCallback } from './origins.js';
 
 let io;
 // Map user IDs to their active socket IDs
@@ -13,7 +14,7 @@ const userSockets = new Map();
 export const initSocket = (server) => {
   io = new Server(server, {
     cors: {
-      origin: '*', // For development
+      origin: originCallback,
       methods: ['GET', 'POST']
     }
   });
@@ -25,7 +26,7 @@ export const initSocket = (server) => {
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const user = await User.findById(decoded.id).select('-password');
-      if (!user) return next(new Error('User not found'));
+      if (!user || user.isActive === false) return next(new Error('User not found'));
 
       socket.user = user;
       next();

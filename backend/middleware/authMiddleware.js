@@ -6,20 +6,15 @@
 
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { buildIssueQueryFilter } from '../utils/accessPolicy.js';
 
 /**
  * Protect routes - Verify JWT token
  */
 export const protect = async (req, res, next) => {
   try {
-    let token;
-
-    if (
-      req.headers.authorization &&
-      req.headers.authorization.startsWith('Bearer')
-    ) {
-      token = req.headers.authorization.split(' ')[1];
-    }
+    const match = /^Bearer\s+(\S+)$/.exec(req.headers.authorization || '');
+    const token = match ? match[1] : null;
 
     if (!token) {
       return res.status(401).json({
@@ -39,11 +34,17 @@ export const protect = async (req, res, next) => {
       });
     }
 
+    if (user.isActive === false) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Account deactivated'
+      });
+    }
+
     req.user = user;
     next();
 
   } catch (error) {
-    console.error('Auth middleware error:', error);
 
     if (error.name === 'JsonWebTokenError') {
       return res.status(401).json({
@@ -59,10 +60,10 @@ export const protect = async (req, res, next) => {
       });
     }
 
+    console.error('Auth middleware error:', error);
     res.status(500).json({
       status: 'error',
-      message: 'Authentication failed',
-      error: error.message
+      message: 'Authentication failed'
     });
   }
 };
@@ -142,8 +143,8 @@ export const leaderOnly = (req, res, next) => {
 };
 
 /**
- * Apply jurisdictional filters to database queries
- * This middleware enforces boundary checks based on user role and assigned location
+ * Expose the user's visibility filter as req.jurisdictionFilter.
+ * Per-issue checks live in utils/accessPolicy.js.
  */
 export const applyJurisdictionalFilter = (req, res, next) => {
   if (!req.user) {
@@ -153,132 +154,6 @@ export const applyJurisdictionalFilter = (req, res, next) => {
     });
   }
 
-  const { role, assignedLocationId, _id } = req.user;
-
-  req.jurisdictionFilter = {};
-
-  if (role === 'Admin' || role === 'Country Leader') {
-    return next();
-  }
-
-  if (role === 'Citizen') {
-    req.jurisdictionFilter = { citizenId: _id };
-    return next();
-  }
-
-  if (!assignedLocationId) {
-    return res.status(403).json({
-      status: 'error',
-      message: 'User has no assigned jurisdiction'
-    });
-  }
-
-  const locationParts = assignedLocationId.split('-');
-  const locationLevel = locationParts.length;
-
-  switch (role) {
-    case 'Province Leader':
-      req.jurisdictionFilter = {
-        $expr: {
-          $eq: [{ $arrayElemAt: ['$locationPath', 0] }, assignedLocationId]
-        }
-      };
-      break;
-
-    case 'District Leader':
-      req.jurisdictionFilter = {
-        $expr: {
-          $eq: [{ $arrayElemAt: ['$locationPath', 1] }, assignedLocationId]
-        }
-      };
-      break;
-
-    case 'Sector Leader':
-      req.jurisdictionFilter = {
-        $expr: {
-          $eq: [{ $arrayElemAt: ['$locationPath', 2] }, assignedLocationId]
-        }
-      };
-      break;
-
-    case 'Cell Leader':
-      req.jurisdictionFilter = {
-        $expr: {
-          $eq: [{ $arrayElemAt: ['$locationPath', 3] }, assignedLocationId]
-        }
-      };
-      break;
-
-    default:
-      return res.status(403).json({
-        status: 'error',
-        message: 'Invalid user role for jurisdiction filtering'
-      });
-  }
-
+  req.jurisdictionFilter = buildIssueQueryFilter(req.user);
   next();
-};
-
-/**
- * Check if user has permission to access a specific issue
- */
-export const canAccessIssue = async (req, res, next) => {
-  try {
-    if (!req.user) {
-      return res.status(401).json({
-        status: 'error',
-        message: 'Not authenticated'
-      });
-    }
-
-    const { role, assignedLocationId, _id } = req.user;
-
-    if (role === 'Admin' || role === 'Country Leader') {
-      return next();
-    }
-
-    const issue = req.issue;
-    if (!issue) {
-      return res.status(404).json({
-        status: 'error',
-        message: 'Issue not found'
-      });
-    }
-
-    if (role === 'Citizen') {
-      if (issue.citizenId.toString() !== _id.toString()) {
-        return res.status(403).json({
-          status: 'error',
-          message: 'You can only access your own issues'
-        });
-      }
-      return next();
-    }
-
-    if (!assignedLocationId) {
-      return res.status(403).json({
-        status: 'error',
-        message: 'User has no assigned jurisdiction'
-      });
-    }
-
-    const hasAccess = issue.locationPath.includes(assignedLocationId);
-
-    if (!hasAccess) {
-      return res.status(403).json({
-        status: 'error',
-        message: 'This issue is outside your jurisdiction'
-      });
-    }
-
-    next();
-
-  } catch (error) {
-    console.error('Access check error:', error);
-    res.status(500).json({
-      status: 'error',
-      message: 'Failed to verify access permissions',
-      error: error.message
-    });
-  }
 };

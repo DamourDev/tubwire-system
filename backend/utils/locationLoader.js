@@ -15,6 +15,7 @@ const __dirname = path.dirname(__filename);
 const HIERARCHY_FILE = path.join(__dirname, '../data/rwanda_hierarchy.json');
 
 let locationData = null;
+let codeIndex = new Map();
 
 /**
  * Load geographic hierarchy data into memory
@@ -31,6 +32,7 @@ export function loadLocationData() {
 
     const rawData = fs.readFileSync(HIERARCHY_FILE, 'utf-8');
     locationData = JSON.parse(rawData);
+    codeIndex = new Map(locationData.map((loc) => [loc.code, loc]));
 
     console.log(`✅ Loaded ${locationData.length} location entries into memory`);
     
@@ -74,7 +76,7 @@ export function getLocationByCode(code) {
   if (!locationData) {
     throw new Error('Location data not loaded. Call loadLocationData() first.');
   }
-  return locationData.find(loc => loc.code === code) || null;
+  return codeIndex.get(code) || null;
 }
 
 /**

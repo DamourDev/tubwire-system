@@ -1,7 +1,8 @@
 /**
  * Issue Routes
- * 
- * Defines all issue management endpoints
+ *
+ * Defines all issue management endpoints. Per-issue access checks live in the
+ * controller (utils/accessPolicy.js); routes only gate on authentication and role.
  */
 
 import express from 'express';
@@ -13,11 +14,18 @@ import {
   addNote,
   updateStatus,
   reEscalateIssue,
+  confirmIssue,
+  escalateIssue,
   getStats,
   getPublicStats,
 } from '../controllers/issueController.js';
-import { protect, applyJurisdictionalFilter } from '../middleware/authMiddleware.js';
-import { uploadArray, handleUploadError } from '../middleware/uploadMiddleware.js';
+import { protect, authorize } from '../middleware/authMiddleware.js';
+import {
+  uploadArray,
+  uploadResolutionMedia,
+  handleUploadError,
+} from '../middleware/uploadMiddleware.js';
+import { LEADER_ROLES } from '../utils/accessPolicy.js';
 
 const router = express.Router();
 
@@ -25,14 +33,23 @@ const router = express.Router();
 router.get('/public-stats', getPublicStats);
 
 // Stats must be before /:id to avoid being swallowed by the param route
-router.get('/stats', protect, applyJurisdictionalFilter, getStats);
+router.get('/stats', protect, getStats);
 
-router.post('/', protect, uploadArray, handleUploadError, createIssue);
-router.get('/', protect, applyJurisdictionalFilter, getIssues);
+router.post('/', protect, authorize('Citizen'), uploadArray, handleUploadError, createIssue);
+router.get('/', protect, getIssues);
 router.get('/:id/notes', protect, getIssueNotes);
 router.get('/:id', protect, getIssueById);
 router.post('/:id/notes', protect, addNote);
-router.put('/:id/status', protect, updateStatus);
-router.post('/:id/re-escalate', protect, reEscalateIssue);
+router.put(
+  '/:id/status',
+  protect,
+  authorize(...LEADER_ROLES),
+  uploadResolutionMedia,
+  handleUploadError,
+  updateStatus
+);
+router.post('/:id/re-escalate', protect, authorize('Citizen'), reEscalateIssue);
+router.post('/:id/confirm', protect, authorize('Citizen'), confirmIssue);
+router.post('/:id/escalate', protect, authorize(...LEADER_ROLES), escalateIssue);
 
 export default router;
