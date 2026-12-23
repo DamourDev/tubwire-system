@@ -8,6 +8,10 @@
  * that are addressed to their own tier or a more local one (targetDepth >= D).
  * An issue addressed to a higher tier (smaller depth) is no longer theirs, e.g. a
  * Cell Leader (4) cannot see a District-targeted (2) issue in their cell.
+ *
+ * Delegation exception: the leader an issue is assigned to (issue.assignedTo) keeps access
+ * even when targetDepth < their depth, as long as the issue is inside their geography.
+ * Other leaders at that tier still cannot see it.
  */
 
 export const ROLE_DEPTH = {
@@ -39,7 +43,7 @@ export const getIssueDepth = (issue) => {
 /**
  * Depth of a leader whose assigned location matches their role, else null.
  */
-const leaderDepth = (user) => {
+export const getLeaderDepth = (user) => {
   const depth = ROLE_DEPTH[user.role];
   if (!depth || !user.assignedLocationId) return null;
   return locationDepth(user.assignedLocationId) === depth ? depth : null;
@@ -55,7 +59,7 @@ export const buildIssueQueryFilter = (user) => {
   if (user.role === 'Admin' || user.role === 'Country Leader') return {};
   if (user.role === 'Citizen') return { citizenId: user._id };
 
-  const depth = leaderDepth(user);
+  const depth = getLeaderDepth(user);
   if (!depth) return MATCH_NOTHING;
 
   // Legacy documents may lack targetDepth: fall back to the depth of the target code.
@@ -66,9 +70,13 @@ export const buildIssueQueryFilter = (user) => {
     $or: [
       { targetDepth: { $gte: depth } },
       { targetDepth: null, targetJurisdictionLevel: { $regex: legacyTargetPattern } },
+      { assignedTo: user._id },
     ],
   };
 };
+
+export const isAssignedTo = (user, issue) =>
+  Boolean(user) && Boolean(issue?.assignedTo) && idString(issue.assignedTo) === idString(user._id);
 
 export const isIssueAuthor = (user, issue) =>
   Boolean(user) && idString(issue.citizenId) === idString(user._id);
@@ -81,13 +89,16 @@ export const canAccessIssue = (user, issue) => {
   if (user.role === 'Admin' || user.role === 'Country Leader') return true;
   if (user.role === 'Citizen') return isIssueAuthor(user, issue);
 
-  const depth = leaderDepth(user);
+  const depth = getLeaderDepth(user);
   if (!depth) return false;
 
-  const targetDepth = getIssueDepth(issue);
-  if (!targetDepth || targetDepth < depth) return false;
+  if (issue.locationPath?.[depth - 1] !== user.assignedLocationId) return false;
 
-  return issue.locationPath?.[depth - 1] === user.assignedLocationId;
+  const targetDepth = getIssueDepth(issue);
+  if (targetDepth && targetDepth >= depth) return true;
+
+  // Delegated to this specific leader.
+  return isAssignedTo(user, issue);
 };
 
 /**

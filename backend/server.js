@@ -18,6 +18,7 @@ import { loadLocationData } from './utils/locationLoader.js';
 import { initSocket } from './utils/socket.js';
 import { getAllowedOrigins, originCallback } from './utils/origins.js';
 import authRoutes from './routes/authRoutes.js';
+import userRoutes from './routes/userRoutes.js';
 import locationRoutes from './routes/locationRoutes.js';
 import issueRoutes from './routes/issueRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
@@ -89,6 +90,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
 app.use('/api/locations', locationRoutes);
 app.use('/api/issues', issueRoutes);
 app.use('/api/notifications', notificationRoutes);

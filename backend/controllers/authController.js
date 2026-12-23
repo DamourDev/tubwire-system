@@ -9,6 +9,7 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import { getLocationByCode } from '../utils/locationLoader.js';
+import { queueTemplatedEmail } from '../utils/emailService.js';
 
 const LEADER_TIERS = {
   'Province Leader': { depth: 1, level: 'Province' },
@@ -134,6 +135,15 @@ export const createLeader = async (req, res) => {
     role,
     assignedLocationId: role === 'Country Leader' ? null : assignedLocationId,
     supervisorId: req.user._id
+  });
+
+  const jurisdiction = role === 'Country Leader' ? null : getLocationByCode(assignedLocationId);
+  queueTemplatedEmail(newLeader.email, 'leaderWelcome', newLeader.preferredLanguage, {
+    fullName: newLeader.fullName,
+    role,
+    jurisdictionName: jurisdiction?.name ?? null,
+    jurisdictionLevel: jurisdiction?.level ?? null,
+    createdBy: req.user.fullName,
   });
 
   res.status(201).json({

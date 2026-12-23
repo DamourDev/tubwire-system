@@ -7,7 +7,7 @@
 
 import User from '../models/User.js';
 import { createNotification } from '../controllers/notificationController.js';
-import { buildEmailHtml, queueEmail } from './emailService.js';
+import { buildEmailHtml, queueEmail, queueTemplatedEmail, normalizeLanguage } from './emailService.js';
 import { ROLE_BY_DEPTH, locationDepth } from './accessPolicy.js';
 
 /**
@@ -22,18 +22,37 @@ export const findTierLeaders = async (code) => {
 };
 
 /**
+ * Preferred language per user id (string -> 'en' | 'rw').
+ */
+const languagesFor = async (users) => {
+  const ids = users.map((user) => user._id).filter(Boolean);
+  const rows = await User.find({ _id: { $in: ids } }).select('preferredLanguage').lean();
+  return new Map(rows.map((row) => [String(row._id), normalizeLanguage(row.preferredLanguage)]));
+};
+
+/**
  * In-app notification + email for each user. Never throws.
+ *
+ * Email is either a fixed `email` body (built once) or a bilingual
+ * `template: { key, params }` rendered in each recipient's preferredLanguage.
  */
 export const notifyUsers = async (
   users,
-  { type, title, message, issueId, emailSubject, email }
+  { type, title, message, issueId, emailSubject, email, template }
 ) => {
   try {
-    const html = email ? buildEmailHtml(email) : null;
+    const html = email && !template ? buildEmailHtml(email) : null;
+    const languages = template ? await languagesFor(users) : null;
+
     await Promise.allSettled(
       users.map(async (user) => {
         await createNotification({ userId: user._id, type, title, message, issueId });
-        if (html && user.email) queueEmail(user.email, emailSubject || title, html);
+        if (!user.email) return;
+        if (template) {
+          queueTemplatedEmail(user.email, template.key, languages.get(String(user._id)), template.params);
+        } else if (html) {
+          queueEmail(user.email, emailSubject || title, html);
+        }
       })
     );
   } catch (err) {

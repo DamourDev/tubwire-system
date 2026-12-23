@@ -6,18 +6,14 @@
  *   2. Extension on disk derived from the MIME type, never from the client filename
  *   3. Magic-byte verification of the saved file
  *   4. Per-type size caps (images 5 MB, videos 25 MB)
+ * Persisting the validated files (local disk or Cloudinary) is done by services/storageService.js.
  * Any failure removes every file saved for the request.
  */
 
 import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const UPLOAD_DIR = path.join(__dirname, '../uploads');
+import { UPLOAD_DIR, TEMP_UPLOAD_DIR, isCloudinaryEnabled } from '../services/storageService.js';
 
 const MB = 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * MB;
@@ -81,8 +77,10 @@ const readHeader = (filePath, length = 12) => {
 const buildStorage = (prefix) =>
   multer.diskStorage({
     destination: (req, file, cb) => {
-      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-      cb(null, UPLOAD_DIR);
+      // Cloudinary mode: stage in a private temp dir (storageService deletes it after upload).
+      const dir = isCloudinaryEnabled() ? TEMP_UPLOAD_DIR : UPLOAD_DIR;
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
     },
     filename: (req, file, cb) => {
       const suffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
@@ -202,10 +200,5 @@ export const handleUploadError = (err, req, res, next) => {
   const status = err.status === 413 ? 413 : 400;
   return res.status(status).json({ status: 'error', message: err.message });
 };
-
-/**
- * Relative URL for a stored upload.
- */
-export const toMediaUrl = (file) => `/uploads/${file.filename}`;
 
 export const mediaTypeOf = (file) => MIME_TYPES[file.mimetype]?.kind ?? null;

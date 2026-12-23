@@ -10,10 +10,14 @@ Depth: 1 Province · 2 District · 3 Sector · 4 Cell · 5 Village. `targetDepth
 |---|---|
 | Admin | everything (internal visibility, incl. anonymous identity); cannot change status |
 | Country Leader | everything nationwide; comment + escalate; **cannot** change status |
-| Province/District/Sector/Cell Leader (depth D) | issues whose `locationPath[D-1]` equals their `assignedLocationId` **and** `targetDepth >= D` |
+| Province/District/Sector/Cell Leader (depth D) | issues whose `locationPath[D-1]` equals their `assignedLocationId` **and** `targetDepth >= D`, **or** that are assigned to them (`assignedTo`) inside that geography |
 | Citizen | own issues only |
 
 `targetDepth >= D` means "addressed to my tier or a more local one". A Cell Leader (4) therefore cannot see a District-targeted (2) issue in their cell, and loses access once an issue is escalated above them. (The brief wrote `<=`; that contradicts its own examples with Province=1, so `>=` is used.)
+
+Confirmed rule: **`targetDepth >= leaderDepth`** (Province 1, District 2, Sector 3, Cell 4, Village 5), as implemented in `buildIssueQueryFilter` / `canAccessIssue`.
+
+Delegation exception: the leader named in `issue.assignedTo` keeps access (view, comment, change status) even when `targetDepth < leaderDepth`, so a District Leader can hand a District-targeted ticket to one Sector Leader without exposing it to other Sector Leaders. The delegating leader keeps oversight. Solved/Archived tickets still cannot be reopened.
 
 Anonymous issues (`isAnonymous`): everyone except the author and Admin sees `citizenId = { fullName: "Anonymous Citizen" }`; citizen-authored notes are masked the same way; `upvotes` ids are only shown to Admin.
 
@@ -28,6 +32,19 @@ Auth (`/api/auth`)
 | POST | `/admin/create-leader` | Admin | `email, password, fullName, phoneNumber, role, assignedLocationId`. `supervisorId` = caller; no JWT returned. Country Leader: `assignedLocationId` null/omitted; others must match tier depth 1–4. 409 on 2nd Country Leader or 2nd Province Leader for a province |
 | GET | `/profile` | any | |
 | PUT | `/profile` | any | `fullName, phoneNumber, currentPassword/newPassword, preferredLanguage (en\|rw), defaultLocation {province,district,sector,cell,village}` (validated parent→child chain, no skipped levels; `null` clears) |
+
+Users (`/api/users`) – new
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| POST | `/subordinates` | Province/District/Sector Leader (403 for Citizen, Cell, Country, Admin) | `email, password (>=6), fullName, phoneNumber, assignedLocationId, preferredLanguage? (en\|rw)`. Child role is fixed by the caller's tier (Province→District, District→Sector, Sector→Cell); a mismatched `role` in the body → 400. `assignedLocationId` must exist at the child depth (400) and start with `${caller.assignedLocationId}-` (403 if outside). `supervisorId` = caller (body ignored). 409 on duplicate email/phone. No password/JWT in the response. Sends a non-blocking `leaderWelcome` email (no password) |
+| GET | `/subordinates` | leaders, Country Leader, Admin | Province/District/Sector: leaders strictly below their tier and inside their area; Cell Leader: `[]`; Country Leader: Province..Cell nationwide; Admin: all leaders. Filters `role`, `active=true\|false`, `locationCode` (that code or anything under it). No `password` |
+| PATCH | `/subordinates/:id/status` | Province/District/Sector Leader | `{ isActive: boolean }`. Only a direct subordinate (`supervisorId === caller`) inside the caller's area, else 403 |
+| GET | `/admin/directory` | Admin | all users; `role`, `active`, `search` (name/email/phone), `page` (1), `limit` (20, max 100); returns `data.users` + `data.pagination {page,limit,total,pages}` |
+| GET | `/admin/bootstrap-status` | Admin | the "1 + 5" checklist: `countryLeader {exists,isActive,leader}`, `provinces[] {code,name,assigned,leader}` (all 5, `assigned` = a Province Leader exists for it, `leader.isActive` reported), `summary {assignedProvinces,totalProvinces,complete}` |
+| PATCH | `/admin/:id/status` | Admin | `{ isActive: boolean }`. 400 when deactivating yourself, 409 when deactivating the last active Admin (a defensive guard: an acting Admin is always active, so over HTTP the self check fires first). Deactivated users cannot log in and existing tokens get 403 |
+
+`POST /api/auth/admin/create-leader` is unchanged (it now also sends the welcome email).
 
 Rate limit: 20 requests / 15 min / IP on login and register, 429 + `Retry-After` (in-memory; override with `AUTH_RATE_LIMIT_MAX`).
 
@@ -46,6 +63,10 @@ Issues (`/api/issues`) – all require auth except `public-stats`
 | POST | `/:id/re-escalate` | authoring Citizen | issue must be `Solved` (409). `targetJurisdictionLevel`/`targetLevel?` (any strictly higher code in `locationPath`, default one up), `reasonCode? (not_fixed\|partial_repair\|no_response\|other)`, `reason\|note?` |
 | POST | `/:id/confirm` | authoring Citizen | issue must be `Solved` (409). `rating? 1–5`, `note?` → `Archived` |
 | POST | `/:id/escalate` | Country…Cell leaders with access | `reason` (required), `reasonCode?`, `targetJurisdictionLevel?` (strictly higher, default one up). 409 for `Solved`/`Archived` |
+| PATCH | `/:id/assign` | Province/District/Sector/Cell Leader passing `canAccessIssue` (403 for Citizen, Country Leader, Admin) | `{ assigneeId }` (`null` unassigns; the key must be present). 409 for `Solved`/`Archived`. Assignee must be an active leader, strictly lower tier, inside the caller's area and the issue's `locationPath` (400 otherwise). Cell Leaders cannot delegate (400). Adds a `kind: 'system'` timeline note; notifies the assignee (in-app + `issueDelegated` email). Returns `data.issue` + `data.assignee` |
+| GET | `/nearby-open` | any authenticated | `locationCode` (required; Sector, Cell or Village code, else 400), `category?`. Only `isAnonymous:false`, `Water/Road/Electricity`, open statuses; `Security`/`Social Welfare` → empty list. Max 10, sorted `upvoteCount` desc, `createdAt` desc. Per item: `_id, trackingId, title, category, status, locationPath, targetDepth, upvoteCount, hasUpvoted, coordinates, createdAt` (no citizen, description, notes or media). Response is `data.issues` inside the usual envelope |
+| POST | `/:id/upvote` | Citizen | toggles the caller's upvote atomically (single pipeline update, `upvoteCount` = array length, `updatedAt` untouched). Returns `data { upvoted, upvoteCount }`. 403 for anonymous or `Security`/`Social Welfare` (checked first so private reports reveal nothing), 409 for `Solved`/`Archived` |
+| GET | `/export.csv` | Admin + leaders (403 Citizen) | same visibility filter and query filters as `GET /` (`status, category, province…village, assignedTo, from, to, search, overdue`); newest first, max 5000 rows. Columns: `Tracking ID, Title, Category, Status, Target Depth, Target Code, Location Path, Overdue, Upvotes, Re-Escalation Count, Satisfaction Rating, Assigned To, Reporter Name, Reporter Email, Created At, Updated At`. Anonymous reports export `Anonymous Citizen` with a blank email for everyone except Admin (same rule as the API). Cells starting with `= + - @ TAB CR` get a leading `'`; RFC 4180 quoting, CRLF rows |
 
 Status transitions (leaders): `Pending → In Progress | Solved`; `In Progress → Solved | Pending` (note required); `Reported to Higher Level → In Progress | Solved`. `Solved` requires a non-empty `resolutionNote`. Changing a `Solved`/`Archived` issue → 409.
 
@@ -61,11 +82,21 @@ Errors: malformed JSON 400, bad ObjectId/validation 400, duplicate key 409, over
 
 ## Uploads
 
+`backend/services/storageService.js` picks the driver from `STORAGE_DRIVER` (`local` default | `cloudinary`): `isCloudinaryEnabled()`, `saveUploadedFiles(files, folder)` (returns URLs), `deleteStoredMedia(urlOrRef)` (never throws). Used by `createIssue` (folder `issues`) and `updateStatus` resolution photos (folder `resolutions`); the stored URLs are removed again if the DB write fails. Validation below always runs first.
+
+- `local`: URLs stay `/uploads/<file>`; files live in `backend/uploads/` (deletes are confined to that folder).
+- `cloudinary`: needs `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`; a missing one fails with an error naming it (import never fails). Multer stages files in the OS temp dir instead of `uploads/`, each file is uploaded with `folder: 'tubwire/<folder>'`, `resource_type: 'auto'`, the temp file is deleted in `finally`, `secure_url` is stored, and a failed upload deletes what was already uploaded (502). Switching drivers only needs `.env` changes.
+- Resolution photos sent with a non-Solved status change are now discarded instead of left on disk.
+
 MIME + lowercase extension allowlists (JPEG/PNG ≤5 MB; MP4/MOV/3GP ≤25 MB), on-disk extension derived from MIME, magic-byte check after save, 400 on mismatch and 413 on oversize, with every file for the request deleted on any failure (`cleanupUploadedFiles`).
+
+## Email
+
+`backend/utils/emailService.js` has `en`/`rw` templates (`newIssueAssigned, statusChanged, issueSolved, newComment, issueEscalated, issueDelegated, leaderWelcome`) rendered in each recipient's `preferredLanguage` (default `en`) through the escaping `buildEmailHtml`. `notifyUsers` takes `template: { key, params }`. Sending stays fire-and-forget. `DISABLE_EMAIL=true` or `NODE_ENV=test` skips the SMTP transport entirely and returns `{ success: false, skipped: true }`. In-app notification text is still English only.
 
 ## Env vars
 
-New in `backend/.env.example`: `NODE_ENV, ALLOWED_ORIGINS, APP_BASE_URL, STORAGE_DRIVER, EMAIL_FROM, ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_FULL_NAME, ADMIN_PHONE, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, AUTH_RATE_LIMIT_MAX` (plus existing `PORT, MONGO_URI, JWT_SECRET, EMAIL_*`). `frontend/.env.example`: `VITE_API_URL, VITE_SOCKET_URL`.
+New in `backend/.env.example`: `NODE_ENV, ALLOWED_ORIGINS, APP_BASE_URL, STORAGE_DRIVER, EMAIL_FROM, ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_FULL_NAME, ADMIN_PHONE, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET, AUTH_RATE_LIMIT_MAX, DISABLE_EMAIL` (default `false`) (plus existing `PORT, MONGO_URI, JWT_SECRET, EMAIL_*`). `frontend/.env.example`: `VITE_API_URL, VITE_SOCKET_URL`.
 `JWT_SECRET` must be ≥32 chars: the server exits in production and warns in development. `npm run seed` now requires `ADMIN_PASSWORD` to create the first Admin.
 
 ## Data findings
@@ -78,11 +109,6 @@ Cell count is **2,149** in both `rwanda_hierarchy.json` and `data.json` (5 provi
 
 ## Still to build
 
-- Leader downward provisioning (UI + routes), Admin directory
-- Delegate/assign endpoint (`assignedTo`)
-- Duplicate-nearby and upvote endpoints (duplicate search must exclude `isAnonymous` and `Security`/`Social Welfare`)
-- CSV export
-- Storage adapter (Cloudinary) behind `STORAGE_DRIVER`
-- Bilingual (en/rw) email templates
-- Frontend: consume new routes/fields (`Archived`, confirm/re-escalate/escalate, `trackingId`, `avgResponseTimeHours`, relative media URLs, `.env` for API/socket URLs)
+- Frontend (nothing here has been wired up yet): subordinate create/list/activate screens for leaders; Admin directory + bootstrap checklist; delegate control on the issue page; "similar open issues" panel and "me too" button in the report wizard (`/issues/nearby-open`, `/issues/:id/upvote`, `sort=upvotes`); CSV export button (`/issues/export.csv`, needs an authenticated download, not a plain link); consume `Archived`, confirm/re-escalate/escalate, `trackingId`, `avgResponseTimeHours`, `assignedTo`, absolute Cloudinary media URLs alongside relative `/uploads/` ones, and `.env` for API/socket URLs
+- Escalating an assigned ticket does not clear `assignedTo`; decide whether it should
 - Decide whether to clear the 2,149th-cell discrepancy in the location data

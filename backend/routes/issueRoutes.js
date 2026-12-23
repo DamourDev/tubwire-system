@@ -18,6 +18,10 @@ import {
   escalateIssue,
   getStats,
   getPublicStats,
+  assignIssue,
+  getNearbyOpen,
+  toggleUpvote,
+  exportIssuesCsv,
 } from '../controllers/issueController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import {
@@ -35,6 +39,10 @@ router.get('/public-stats', getPublicStats);
 // Stats must be before /:id to avoid being swallowed by the param route
 router.get('/stats', protect, getStats);
 
+// Fixed paths must be registered before /:id
+router.get('/nearby-open', protect, getNearbyOpen);
+router.get('/export.csv', protect, authorize('Admin', ...LEADER_ROLES), exportIssuesCsv);
+
 router.post('/', protect, authorize('Citizen'), uploadArray, handleUploadError, createIssue);
 router.get('/', protect, getIssues);
 router.get('/:id/notes', protect, getIssueNotes);
@@ -50,6 +58,13 @@ router.put(
 );
 router.post('/:id/re-escalate', protect, authorize('Citizen'), reEscalateIssue);
 router.post('/:id/confirm', protect, authorize('Citizen'), confirmIssue);
+router.patch(
+  '/:id/assign',
+  protect,
+  authorize('Province Leader', 'District Leader', 'Sector Leader', 'Cell Leader'),
+  assignIssue
+);
+router.post('/:id/upvote', protect, authorize('Citizen'), toggleUpvote);
 router.post('/:id/escalate', protect, authorize(...LEADER_ROLES), escalateIssue);
 
 export default router;
