@@ -10,6 +10,8 @@ const PROFILE = { key: 'nav.profile', icon: 'person', path: '/profile', search: 
 const NOTIFS = { key: 'nav.notifications', icon: 'notifications', path: '/notifications', search: '', badge: true };
 const MAP = { key: 'nav.map', icon: 'map', path: '/map', search: '' };
 
+const TEAM = { key: 'nav.team', icon: 'groups', path: '/leader/team', search: '' };
+
 const NAV = {
   citizen: [
     { key: 'nav.dashboard', icon: 'dashboard', path: '/dashboard', search: '' },
@@ -18,7 +20,7 @@ const NAV = {
   ],
   leader: [
     { key: 'nav.overview', icon: 'space_dashboard', path: '/leader', search: '' },
-    { key: 'nav.reports', icon: 'assignment', path: '/leader', search: '?tab=reports' },
+    TEAM,
     MAP, NOTIFS, PROFILE,
   ],
   admin: [
@@ -27,13 +29,13 @@ const NAV = {
   ],
 };
 
-export const getNavItems = (role) => NAV[getRoleType(role)];
+/** Cell Leaders have no subordinates, so the Team link is hidden for them. */
+export const getNavItems = (role) =>
+  NAV[getRoleType(role)].filter((item) => item !== TEAM || role !== 'Cell Leader');
 
-/** Active when the path matches; links with a query string must match it exactly. */
+/** Active when the path matches (the open issue's `?issue=` query does not matter). */
 export function isNavActive(item, location) {
-  if (location.pathname !== item.path) return false;
-  if (item.search) return location.search === item.search;
-  return item.path !== '/leader' || !location.search;
+  return location.pathname === item.path;
 }
 
 export const initialsOf = (name = '') =>

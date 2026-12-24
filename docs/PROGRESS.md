@@ -157,11 +157,31 @@ Cell count is **2,149** in both `rwanda_hierarchy.json` and `data.json` (5 provi
 - Bugs caught and fixed: (1) report media was dropped because of the JSON default header (above); (2) duplicate check used the Village code and found nothing; (3) the map bottom edge reached under the mobile bottom nav at 360x800 (height formula adjusted).
 - Cleanup: servers stopped, test uploads removed, `tubwire_test` dropped, `tubwire` unchanged (6 users, 0 notifications, 1 issue before and after).
 
+## Leader portal, team management, admin portal and notifications
+
+**Routes (all inside `AppShell`, no drawer or second header):** `/leader` (`LeaderDashboard`, open issue in `?issue=<id>`), `/leader/team` (`TeamManagementPage`), `/admin` (`AdminDashboard`), `/notifications` (`pages/Shared/NotificationsPage.jsx`, moved from `pages/Citizen/`). Nav: leaders get Overview, Team, Map, Notifications, Profile (Team hidden for Cell Leaders, who get an explanation page if they open the URL). `Sidebar` reads the same `navConfig`, so it picks the link up too. Copy lives in `i18n/portalKeys.js` (spread into `translations.js`, en + rw).
+
+**New shared pieces:** `components/common/` `Modal`, `ConfirmDialog`, `MediaThumb`; `components/issues/LocationName`; `components/leader/` `IssueDetailPanel`, `StatusChangeModal`, `EscalateModal`, `DelegateControl`, `LeaderTimeline`; `utils/roles.js` (tier depths, `canManageTeam`, `childRoleOf`), `utils/locations.js` (`fetchLocations(level, parentCode)`), `utils/apiErrors.js` (server message extraction incl. blob errors). `index.css` gained `.print-only`.
+
+**Behaviour notes**
+- Leader list uses real query params (`status, category, <level>=<code>, search, from, to, overdue, sort`). Sub-location chips are one level below the leader (Country: provinces via `/locations/provinces`; Province: `/locations/districts/:code`; District: sectors; Sector: cells; Cell: villages).
+- KPI cards (Total, Pending, In Progress, Solved) filter the list; chips show Reported to Higher Level, Archived, Overdue and the average rating. CSV export is an authenticated blob download (`tubwire-issues-YYYY-MM-DD.csv`); Print uses a print-only council summary table.
+- Status control: Country Leader sees an oversight pill only; Solved shows "Awaiting Citizen Confirmation"; Archived shows the rating and closes comments. Solved needs a resolution note and accepts up to 3 JPEG/PNG photos (sent as `media`, explicit multipart header); In Progress back to Pending needs a note. Nothing is applied locally: the detail reloads after success, so a failure leaves the screen as it was and shows the server message in a toast.
+- Escalation uses `POST /issues/:id/escalate`, offers only tiers above the current target, and closes the detail only when the leader loses access (new tier above theirs, not assigned to them).
+- Delegation (`PATCH /issues/:id/assign`) is offered to Province/District/Sector leaders; candidates are active subordinates whose `assignedLocationId` is in the issue's `locationPath`. `assignedTo` arrives as a bare id, so assignee names come from `/users/subordinates`.
+- Admin form sends only `fullName, email, phoneNumber, password, role, assignedLocationId` (`null` for Country Leader). Missing slots in the checklist pre-select role and province in that form. A leader created from Team Management sends no role (the server fixes it by tier).
+
+**Live browser verification.** Real Chrome via a temporary `playwright-core` outside the repo (`package.json` unchanged). Temporary backend on port 5055 against `tubwire_test` (`DISABLE_EMAIL=true`), frontend built against it and served with `vite preview` on 4173. Seed: 1 Admin, Country, Province, District, Sector and Cell leaders, 2 Citizens, 6 issues (Pending at Cell depth, Pending at District depth, In Progress overdue, Solved, Archived, anonymous).
+- 360x800, 768x1024, 1280x720, 1440x900 across Leader (list and open issue), Team (District, Country, Cell), Admin and Notifications: 38 of 38 checks clean (no console errors, page errors, unexpected 4xx/5xx, or horizontal overflow), plus an EN | RW toggle check.
+- Interactive flows, 103 checks, all passed: Admin checklist (1 of 5 then 2 of 5), pre-select on Assign, clean create payload, duplicate province and second Country Leader rejected inline with 409, directory filter/search, deactivate/reactivate with confirmation, self toggle disabled. Province to District to Sector to Cell creation chain, duplicate email error, non-direct subordinate toggle disabled, Cell Leader empty state, Country Leader read-only. District Leader KPI filters (including In Progress), sector chips without 404, `?sector=`, overdue, sort and search params, CSV download (header and 6 rows), print summary, delegation to a Sector Leader (visible to the Sector Leader, not the Cell Leader, whose deep link gets the 403 state). Pending to In Progress to Solved with a note and a real JPEG (multipart, saved, renders in the lightbox), Solved lock, Archived state, anonymous masking for District and Country, Country comment and escalate (tier list, reason required, reason label in the timeline), notifications (unread count, mark one/all, delete, clear all, click-through for leader and citizen), and the Map popup link opening `/leader?issue=<id>`.
+- Bugs caught and fixed: (1) a successful Country escalation closed the open issue instead of refreshing it; (2) Kinyarwanda KPI labels differed from the `status.*` words used elsewhere. The one sweep failure on the first run was an external `ERR_NETWORK_CHANGED` on a font request and passed on rerun.
+- Cleanup: servers stopped, test uploads removed, `tubwire_test` dropped, `tubwire` unchanged (6 users, 1 issue, 0 notifications).
+
 **Remaining work**
-- Leader dashboard: 6 API mismatches, master-detail view, delegation, CSV export, Manage Team.
-- Admin dashboard: the "1 + 5" checklist and user directory.
-- `NotificationsPage` inside `AppShell` (it also still has ESLint errors).
-- Small backend tweaks: clear `assignedTo` on escalation; accept `preferredLanguage` in `/api/auth/register`.
-- Full ESLint cleanup of the untouched pages.
-- Bundle code-splitting (main chunk is about 646 kB, 197 kB gzip).
-- Final security verification suite.
+- Small backend tweaks: clear `assignedTo` on escalation; accept `preferredLanguage` in `/api/auth/register`; return a safe `hasUpvoted` boolean on `GET /api/issues/:id`.
+- ESLint: touched files are at 0 errors. Repo-wide, the remaining problems are `src/context/AuthContext.jsx` (4 errors, 1 warning) and the generated `dev-dist/` files (git-ignored).
+- Route-level `React.lazy` code-splitting (main chunk is now about 692 kB, 207 kB gzip).
+- Remove the unused Socket.io pieces if they stay unused.
+- Final end-to-end security test suite.
+- Update `README.md` and `TESTING_GUIDE.md`.
+- Notification text is still English only (server side).

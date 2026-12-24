@@ -5,7 +5,7 @@
  *  - Public routes (/, /login, /register)
  *  - Protected citizen routes (/dashboard, /report, /map)
  *  - Shared auth routes (/notifications, /profile, /issue/:id)
- *  - Protected leader routes (/leader)
+ *  - Protected leader routes (/leader, /leader/team)
  *  - Protected admin routes (/admin)
  *  - 404 catch-all → redirect to /
  */
@@ -28,12 +28,13 @@ import ReportWizard     from './pages/Citizen/ReportWizard';
 import MapPage from './pages/Citizen/MapPage';
 
 // Shared auth pages
-import NotificationsPage from './pages/Citizen/NotificationsPage';
+import NotificationsPage from './pages/Shared/NotificationsPage';
 import ProfilePage from './pages/Shared/ProfilePage';
 import IssueDetailPage from './pages/Citizen/IssueDetailPage';
 
 // Leader pages
 import LeaderDashboard from './pages/Leader/LeaderDashboard';
+import TeamManagementPage from './pages/Leader/TeamManagementPage';
 
 // Admin pages
 import AdminDashboard from './pages/Admin/AdminDashboard';
@@ -111,6 +112,15 @@ export default function App() {
               element={
                 <ProtectedRoute requiredRole="leader">
                   <LeaderDashboard />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/leader/team"
+              element={
+                <ProtectedRoute requiredRole="leader">
+                  <TeamManagementPage />
                 </ProtectedRoute>
               }
             />

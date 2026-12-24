@@ -357,3 +357,11 @@
   a[href]::after { content: none !important; }
   main { margin: 0 !important; padding: 0 !important; }
 }
+
+/* Content that only exists on paper. */
+.print-only { display: none; }
+@media print {
+  .print-only { display: block !important; }
+  .print-only table { border-collapse: collapse; }
+  .print-only th, .print-only td { border: 1px solid #999; padding: 2px 6px; }
+}

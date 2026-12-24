@@ -1,6 +1,7 @@
 /** Flat en/rw dictionary. Keys are dotted; `t(key, fallback)` falls back to en, then fallback. */
 
 import { citizenEn, citizenRw } from './citizenKeys';
+import { portalEn, portalRw } from './portalKeys';
 
 export const translations = {
   en: {
@@ -131,6 +132,7 @@ export const translations = {
     'profile.err.phoneRequired': 'Phone number is required.',
     'profile.signOut': 'Sign out',
     ...citizenEn,
+    ...portalEn,
   },
   rw: {
     'brand.tag': 'Ibikorwa by’Abaturage',
@@ -260,5 +262,6 @@ export const translations = {
     'profile.err.phoneRequired': 'Numero ya telefone irakenewe.',
     'profile.signOut': 'Sohoka',
     ...citizenRw,
+    ...portalRw,
   },
 };

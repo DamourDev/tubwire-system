@@ -13,6 +13,7 @@ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { getRoleType } from '../../components/layout/navConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import AppShell from '../../components/layout/AppShell';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -169,7 +170,7 @@ export default function MapPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => navigate(`/issue/${issue._id}`)}
+                        onClick={() => navigate(getRoleType(user?.role) === 'leader' ? `/leader?issue=${issue._id}` : `/issue/${issue._id}`)}
                         className="text-sm font-bold text-navy underline"
                       >
                         {t('map.viewIssue')}
