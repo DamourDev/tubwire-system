@@ -1,649 +1,551 @@
 /**
- * ReportWizard — citizen issue reporting form (Screen 3 of stitch_design.html)
- *
- * Features:
- * - Back button header
- * - Title + Category (mapped to backend-accepted values)
- * - Cascading location dropdowns (Province → District → Sector → Cell → Village)
- *   fetched from GET /api/locations
- * - Target Jurisdiction Level (Cell / Sector / District) radio group
- * - Drag-and-drop / tap-to-upload evidence media (validated by sizeChecker.js)
- * - Fixed submit → POST /api/issues (multipart/form-data)
- * - Success toast + redirect to dashboard
- * - Map integration for location assistance
- *
- * FIX: Payload now correctly maps to backend-expected fields:
- *   - category    → one of: Water | Road | Electricity | Security | Social Welfare
- *   - locationPath → JSON array of [province, district, sector, cell, village] codes
- *   - targetJurisdictionLevel → the deepest selected location code
+ * ReportWizard — file a new report.
+ * Pre-fills the saved default location, offers every jurisdiction tier in the chosen
+ * path, checks nearby open duplicates ("Me Too"), and uploads evidence with progress.
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { useToast } from '../../context/ToastContext';
 import api from '../../services/api';
-import { validateFile, formatFileSize } from '../../utils/sizeChecker';
-import AppHeader from '../../components/layout/AppHeader';
-import Sidebar from '../../components/layout/Sidebar';
+import AppShell from '../../components/layout/AppShell';
+import { validateFile, formatFileSize, progressHandler } from '../../utils/sizeChecker';
+import { compressImage } from '../../utils/imageCompressor';
 
-// Backend-accepted categories only
-const CATEGORIES = [
-  { value: 'Water',          label: 'Water & Drainage' },
-  { value: 'Road',           label: 'Road & Transport' },
-  { value: 'Electricity',    label: 'Electricity & Lighting' },
-  { value: 'Security',       label: 'Public Safety & Security' },
-  { value: 'Social Welfare', label: 'Sanitation & Social Welfare' },
-];
+const CATEGORIES = ['Water', 'Road', 'Electricity', 'Security', 'Social Welfare'];
+const PUBLIC_CATEGORIES = ['Water', 'Road', 'Electricity'];
+const LEVELS = ['province', 'district', 'sector', 'cell', 'village'];
+const CHILD_PATH = { district: 'districts', sector: 'sectors', cell: 'cells', village: 'villages' };
+const MAX_FILES = 5;
+const EMPTY_CODES = { province: '', district: '', sector: '', cell: '', village: '' };
+const EMPTY_OPTIONS = { province: [], district: [], sector: [], cell: [], village: [] };
 
-const JURISDICTION_LEVELS = [
-  { value: 'cell',     label: 'Cell Level',     desc: 'For highly localized, immediate neighborhood issues.' },
-  { value: 'sector',   label: 'Sector Level',   desc: 'For issues spanning multiple cells or requiring sector resources.' },
-  { value: 'district', label: 'District Level', desc: 'For major infrastructure, systemic issues, or policy matters.' },
-];
+/** Fetch one level of the hierarchy as `{ value, label }` options. */
+async function fetchLevel(level, parentCode) {
+  const url = level === 'province' ? '/locations/provinces' : `/locations/${CHILD_PATH[level]}/${parentCode}`;
+  const { data } = await api.get(url);
+  const key = level === 'province' ? 'provinces' : CHILD_PATH[level];
+  const list = data?.data?.[key];
+  if (!Array.isArray(list)) throw new Error('Unexpected locations response');
+  return list.map((item) => ({ value: item.code, label: item.name }));
+}
 
-/* ── Cascading select component ───────────────────────── */
-function CascadeSelect({ id, label, value, onChange, options, disabled, placeholder }) {
+function Select({ id, label, value, onChange, options, disabled }) {
+  const { t } = useLanguage();
   return (
     <div>
       <label className="form-label-brand" htmlFor={id}>{label}</label>
-      <div className="relative">
-        <select
-          id={id}
-          value={value}
-          onChange={onChange}
-          disabled={disabled || options.length === 0}
-          className="form-input-brand pr-10 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <option value="">{placeholder}</option>
-          {options.map((o) => (
-            <option key={o.value ?? o} value={o.value ?? o}>{o.label ?? o}</option>
-          ))}
-        </select>
-        <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2
-                         text-on-surface-variant pointer-events-none" style={{ fontSize: '20px' }}>
-          expand_more
-        </span>
-      </div>
+      <select
+        id={id}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        className="form-input-brand disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <option value="">{t('wiz.selectOne', 'Select {level}', { level: label })}</option>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
     </div>
   );
 }
 
-/* ── File preview thumbnail ───────────────────────────── */
-function FilePreview({ file, onRemove }) {
-  const url = URL.createObjectURL(file);
-  const isVideo = file.type.startsWith('video');
+function Section({ title, subtitle, children }) {
   return (
-    <div className="relative rounded-lg overflow-hidden border border-outline-variant group bg-surface-container">
-      {isVideo ? (
-        <video src={url} className="w-full h-20 object-cover" muted />
-      ) : (
-        <img src={url} alt={file.name} className="w-full h-20 object-cover" />
-      )}
-      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity
-                      flex items-center justify-center">
-        <button
-          type="button"
-          onClick={onRemove}
-          className="w-6 h-6 rounded-full bg-error text-on-error flex items-center justify-center"
-          aria-label={`Remove ${file.name}`}
-        >
-          <span className="material-symbols-outlined icon-fill" style={{ fontSize: '14px' }}>close</span>
-        </button>
+    <section className="panel-card space-y-4 p-4 sm:p-5">
+      <div>
+        <h2 className="font-display text-base font-bold text-navy">{title}</h2>
+        {subtitle && <p className="text-sm text-on-surface-variant">{subtitle}</p>}
       </div>
-      <p className="text-xs text-on-surface-variant px-1 pb-1 truncate">{formatFileSize(file.size)}</p>
-    </div>
+      {children}
+    </section>
   );
 }
 
-/* ── Main wizard ──────────────────────────────────────── */
 export default function ReportWizard() {
+  const { user } = useAuth();
+  const { t } = useLanguage();
+  const toast = useToast();
   const navigate = useNavigate();
-  const fileInputRef = useRef(null);
+  const pickerRef = useRef(null);
+  const cameraRef = useRef(null);
 
-  const [form, setForm] = useState({
-    title:        '',
-    category:     '',
-    description:  '',
-    jurisdiction: 'cell',
-    province:     '',
-    district:     '',
-    sector:       '',
-    cell:         '',
-    village:      '',
-  });
-  
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    return localStorage.getItem('sidebarOpen') === 'true';
-  });
+  const [form, setForm] = useState({ title: '', category: '', description: '', isAnonymous: false });
+  const [codes, setCodes] = useState(EMPTY_CODES);
+  const [options, setOptions] = useState(EMPTY_OPTIONS);
+  const [locStatus, setLocStatus] = useState('loading'); // loading | ready | error
+  const [attempt, setAttempt] = useState(0);
+  const [targetDepth, setTargetDepth] = useState(null);
 
-  const [files, setFiles]         = useState([]);
-  const [fileErrors, setFileErrors] = useState([]);
-  const [dragging, setDragging]   = useState(false);
-  const [loading, setLoading]     = useState(false);
-  const [toast, setToast]         = useState(false);
-  const [formError, setFormError] = useState('');
-  const [showMap, setShowMap] = useState(false);
-  const [userLocation, setUserLocation] = useState(null);
+  const [files, setFiles] = useState([]); // { id, file, preview }
+  const [mediaNotes, setMediaNotes] = useState([]);
+  const [mediaErrors, setMediaErrors] = useState([]);
 
-  // Location data from API
-  const [locData, setLocData] = useState({
-    provinces: [], districts: [], sectors: [], cells: [], villages: [],
-  });
+  const [coords, setCoords] = useState(null);
+  const [geo, setGeo] = useState({ busy: false, error: '' });
 
-  // Location option objects keyed by level — stores { value, label } pairs
-  const [locOptions, setLocOptions] = useState({
-    provinces: [], districts: [], sectors: [], cells: [], villages: [],
-  });
+  const [dup, setDup] = useState({ key: '', issues: [], failed: false });
+  const [dismissedKey, setDismissedKey] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [votingId, setVotingId] = useState('');
 
-  // Persist sidebar state
+  const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  const defaultLocation = user?.defaultLocation;
+
+  /* ── Load provinces and pre-fill the saved default location ─────────────── */
   useEffect(() => {
-    localStorage.setItem('sidebarOpen', sidebarOpen.toString());
-  }, [sidebarOpen]);
-
-  // Fetch provinces on mount
-  useEffect(() => {
-    api.get('/locations/provinces').then(({ data }) => {
-      // Backend returns { data: { provinces: [...] } }
-      const raw = data?.data?.provinces ?? data?.provinces ?? data ?? [];
-      const list = Array.isArray(raw) ? raw.map(p => ({
-        value: p.code ?? p.value ?? p,
-        label: p.name ?? p.label ?? p,
-      })) : [];
-      setLocOptions((p) => ({ ...p, provinces: list }));
-    }).catch(() => {
-      // Rwanda's 5 provinces as fallback
-      const fallback = [
-        { value: 'kigali',   label: 'Kigali City' },
-        { value: 'northern', label: 'Northern Province' },
-        { value: 'southern', label: 'Southern Province' },
-        { value: 'eastern',  label: 'Eastern Province' },
-        { value: 'western',  label: 'Western Province' },
-      ];
-      setLocOptions((p) => ({ ...p, provinces: fallback }));
-    });
-  }, []);
-
-  const fetchChildren = async (level, parentCode) => {
-    try {
-      // Backend uses path params: /districts/:provinceCode, /sectors/:districtCode, etc.
-      const { data } = await api.get(`/locations/${level}/${parentCode}`);
-      // Backend wraps data: { data: { districts: [...] } } etc.
-      const raw = data?.data?.[level] ?? data?.data?.children ?? data?.[level] ?? data ?? [];
-      // Normalize to { value, label } pairs
-      return Array.isArray(raw) ? raw.map(item => ({
-        value: item.code ?? item.value ?? item,
-        label: item.name ?? item.label ?? item,
-      })) : [];
-    } catch {
-      return [];
-    }
-  };
-
-  const handleLocChange = async (level, value) => {
-    const reset = {};
-    const chain = ['province', 'district', 'sector', 'cell', 'village'];
-    const idx   = chain.indexOf(level);
-    chain.slice(idx + 1).forEach((l) => { reset[l] = ''; });
-    setForm((p) => ({ ...p, [level]: value, ...reset }));
-
-    // Also clear child option lists
-    const optionChain = ['provinces', 'districts', 'sectors', 'cells', 'villages'];
-    const optReset = {};
-    optionChain.slice(idx + 1).forEach((l) => { optReset[l] = []; });
-    setLocOptions((p) => ({ ...p, ...optReset }));
-
-    if (!value) return;
-
-    if (level === 'province') {
-      const districts = await fetchChildren('districts', value);
-      setLocOptions((p) => ({ ...p, districts }));
-    } else if (level === 'district') {
-      const sectors = await fetchChildren('sectors', value);
-      setLocOptions((p) => ({ ...p, sectors }));
-    } else if (level === 'sector') {
-      const cells = await fetchChildren('cells', value);
-      setLocOptions((p) => ({ ...p, cells }));
-    } else if (level === 'cell') {
-      const villages = await fetchChildren('villages', value);
-      setLocOptions((p) => ({ ...p, villages }));
-    }
-  };
-
-  const handleFileAdd = (newFiles) => {
-    const errors = [];
-    const valid  = [];
-    Array.from(newFiles).forEach((f) => {
-      const result = validateFile(f);
-      if (result.valid) {
-        valid.push(f);
-      } else {
-        errors.push(`${f.name}: ${result.error}`);
+    let cancelled = false;
+    (async () => {
+      try {
+        const nextOptions = { ...EMPTY_OPTIONS, province: await fetchLevel('province') };
+        const nextCodes = { ...EMPTY_CODES };
+        for (let i = 0; i < LEVELS.length; i += 1) {
+          const level = LEVELS[i];
+          const saved = defaultLocation?.[level];
+          if (!saved || !nextOptions[level].some((o) => o.value === saved)) break;
+          nextCodes[level] = saved;
+          const child = LEVELS[i + 1];
+          if (child && defaultLocation?.[child]) nextOptions[child] = await fetchLevel(child, saved);
+        }
+        if (cancelled) return;
+        setOptions(nextOptions);
+        setCodes(nextCodes);
+        setLocStatus('ready');
+      } catch {
+        if (!cancelled) setLocStatus('error');
       }
+    })();
+    return () => { cancelled = true; };
+  }, [attempt, defaultLocation]);
+
+  const retryLocations = () => {
+    setLocStatus('loading');
+    setAttempt((n) => n + 1);
+  };
+
+  const onLevelChange = async (level, value) => {
+    const idx = LEVELS.indexOf(level);
+    const child = LEVELS[idx + 1];
+    setCodes((prev) => {
+      const next = { ...prev, [level]: value };
+      LEVELS.slice(idx + 1).forEach((l) => { next[l] = ''; });
+      return next;
     });
-    setFileErrors(errors);
-    setFiles((prev) => [...prev, ...valid]);
+    setOptions((prev) => {
+      const next = { ...prev };
+      LEVELS.slice(idx + 1).forEach((l) => { next[l] = []; });
+      return next;
+    });
+    setTargetDepth(null);
+    if (!value || !child) return;
+    try {
+      const list = await fetchLevel(child, value);
+      setOptions((prev) => ({ ...prev, [child]: list }));
+      setLocStatus('ready');
+    } catch {
+      setLocStatus('error');
+    }
   };
 
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setDragging(false);
-    handleFileAdd(e.dataTransfer.files);
+  /* ── Derived location + jurisdiction ────────────────────────────────────── */
+  const path = useMemo(() => {
+    const out = [];
+    for (const level of LEVELS) {
+      if (!codes[level]) break;
+      out.push(codes[level]);
+    }
+    return out;
+  }, [codes]);
+  const effectiveDepth = path.length === 0 ? 0 : (targetDepth && targetDepth <= path.length ? targetDepth : Math.min(path.length, 4));
+  // Compare at cell level (or sector when no cell is chosen) so a village pick still finds neighbours.
+  const duplicateCode = path.length >= 4 ? path[3] : path.length === 3 ? path[2] : '';
+
+  /* ── Nearby open duplicates ─────────────────────────────────────────────── */
+  const dupEnabled = PUBLIC_CATEGORIES.includes(form.category) && !form.isAnonymous && Boolean(duplicateCode);
+  const dupKey = dupEnabled ? `${form.category}|${duplicateCode}` : '';
+
+  useEffect(() => {
+    if (!dupKey) return undefined;
+    const id = setTimeout(() => setDebounced(dupKey), 300);
+    return () => clearTimeout(id);
+  }, [dupKey]);
+
+  useEffect(() => {
+    if (!debounced) return undefined;
+    let cancelled = false;
+    const [category, locationCode] = debounced.split('|');
+    api.get('/issues/nearby-open', { params: { category, locationCode } })
+      .then(({ data }) => { if (!cancelled) setDup({ key: debounced, issues: data?.data?.issues ?? [], failed: false }); })
+      .catch(() => { if (!cancelled) setDup({ key: debounced, issues: [], failed: true }); });
+    return () => { cancelled = true; };
+  }, [debounced]);
+
+  const dupReady = dupKey && dup.key === dupKey && debounced === dupKey;
+  const showDup = Boolean(dupKey) && dismissedKey !== dupKey && (!dupReady || dup.issues.length > 0);
+
+  const toggleVote = async (item) => {
+    if (votingId) return;
+    setVotingId(item._id);
+    try {
+      const { data } = await api.post(`/issues/${item._id}/upvote`);
+      const { upvoted, upvoteCount } = data?.data ?? {};
+      setDup((prev) => ({
+        ...prev,
+        issues: prev.issues.map((x) => (x._id === item._id ? { ...x, hasUpvoted: upvoted, upvoteCount } : x)),
+      }));
+    } catch (err) {
+      toast.error(err.response?.data?.message ?? t('wiz.dup.failed'));
+    } finally {
+      setVotingId('');
+    }
   };
 
-  const getUserLocation = () => {
+  /* ── GPS ────────────────────────────────────────────────────────────────── */
+  const locateMe = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser');
+      setGeo({ busy: false, error: t('wiz.gpsUnsupported') });
       return;
     }
-
+    setGeo({ busy: true, error: '' });
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setUserLocation({
-          lat: position.coords.latitude,
-          lng: position.coords.longitude
-        });
-        setShowMap(true);
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setCoords(Number.isFinite(latitude) && Number.isFinite(longitude) ? { lat: latitude, lng: longitude } : null);
+        setGeo({ busy: false, error: '' });
       },
-      (error) => {
-        console.error('Error getting location:', error);
-        alert('Unable to get your location. Please select manually.');
-      }
+      (err) => setGeo({ busy: false, error: err.code === 1 ? t('wiz.gpsDenied') : t('wiz.gpsUnavailable') }),
+      { timeout: 10000, enableHighAccuracy: true },
     );
   };
 
-  /**
-   * Build backend-compatible payload:
-   *   - targetJurisdictionLevel: the deepest selected location code
-   *   - locationPath: array of codes from province down to the deepest selected
-   */
-  const buildPayload = () => {
-    const chain = ['province', 'district', 'sector', 'cell', 'village'];
-    const locationPath = chain
-      .map((l) => form[l])
-      .filter(Boolean);
+  /* ── Media ──────────────────────────────────────────────────────────────── */
+  const filesRef = useRef(files);
+  useEffect(() => { filesRef.current = files; }, [files]);
+  useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.preview)), []);
 
-    // targetJurisdictionLevel is the deepest filled code, or the jurisdiction radio
-    // maps to the corresponding level in the chain
-    const jurisdictionMap = { cell: 3, sector: 2, district: 1 };
-    const targetIndex = jurisdictionMap[form.jurisdiction] ?? 3;
+  const addFiles = async (picked) => {
+    const incoming = Array.from(picked ?? []);
+    if (!incoming.length) return;
+    const nextErrors = [];
+    const nextNotes = [];
+    const accepted = [];
+    let room = MAX_FILES - filesRef.current.length;
 
-    // Use the selected code at the jurisdiction depth, or deepest available
-    const targetCode =
-      locationPath[Math.min(targetIndex, locationPath.length - 1)] ||
-      locationPath[locationPath.length - 1] ||
-      form.jurisdiction;
-
-    return { locationPath, targetJurisdictionLevel: targetCode };
+    for (const original of incoming) {
+      if (room <= 0) {
+        nextErrors.push(t('wiz.maxFiles'));
+        break;
+      }
+      const file = await compressImage(original);
+      if (file !== original && file.size < original.size) nextNotes.push(t('wiz.compressed', '{name} was compressed.', { name: original.name }));
+      const check = validateFile(file);
+      if (!check.valid) {
+        nextErrors.push(`${original.name}: ${check.error}`);
+        continue;
+      }
+      accepted.push({ id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`, file, preview: URL.createObjectURL(file) });
+      room -= 1;
+    }
+    setMediaErrors(nextErrors);
+    setMediaNotes(nextNotes);
+    setFiles((prev) => [...prev, ...accepted]);
   };
 
-  const handleSubmit = async (e) => {
+  const removeFile = (id) => {
+    setFiles((prev) => {
+      const gone = prev.find((f) => f.id === id);
+      if (gone) URL.revokeObjectURL(gone.preview);
+      return prev.filter((f) => f.id !== id);
+    });
+  };
+
+  const onPick = (e) => {
+    addFiles(e.target.files);
+    e.target.value = '';
+  };
+
+  /* ── Submit ─────────────────────────────────────────────────────────────── */
+  const validate = () => {
+    const next = {};
+    if (!form.title.trim()) next.title = t('wiz.err.title');
+    if (!form.category) next.category = t('wiz.err.category');
+    if (!form.description.trim()) next.description = t('wiz.err.description');
+    if (!path.length) next.location = t('wiz.err.location');
+    else if (!effectiveDepth) next.target = t('wiz.err.target');
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const submit = async (e) => {
     e.preventDefault();
-    setFormError('');
+    if (submitting || locStatus !== 'ready') return;
+    setSubmitError('');
+    if (!validate()) return;
 
-    if (!form.title.trim()) {
-      setFormError('Please fill in the Issue Title.');
-      return;
+    const fd = new FormData();
+    fd.append('title', form.title.trim());
+    fd.append('category', form.category);
+    fd.append('description', form.description.trim());
+    fd.append('targetJurisdictionLevel', path[effectiveDepth - 1]);
+    fd.append('locationPath', JSON.stringify(path));
+    fd.append('isAnonymous', String(form.isAnonymous));
+    if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)) {
+      fd.append('coordinates', JSON.stringify({ lat: coords.lat, lng: coords.lng }));
     }
-    if (!form.category) {
-      setFormError('Please select a Category.');
-      return;
-    }
-    if (!form.description.trim()) {
-      setFormError('Please provide a description of the issue.');
-      return;
-    }
-    if (!form.province) {
-      setFormError('Please select at least a Province for the location.');
-      return;
-    }
+    files.forEach((f) => fd.append('media', f.file));
 
-    setLoading(true);
-
+    setSubmitting(true);
+    setProgress(0);
     try {
-      const { locationPath, targetJurisdictionLevel } = buildPayload();
-
-      const fd = new FormData();
-      fd.append('title', form.title.trim());
-      fd.append('category', form.category);
-      fd.append('description', form.description.trim());
-      fd.append('targetJurisdictionLevel', targetJurisdictionLevel);
-      fd.append('locationPath', JSON.stringify(locationPath));
-      files.forEach((f) => fd.append('media', f));
-
-      await api.post('/issues', fd, {
+      const { data } = await api.post('/issues', fd, {
+        // The client default is JSON, which would flatten the files out of the FormData.
         headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: progressHandler(setProgress),
       });
-
-      setToast(true);
-      setTimeout(() => navigate('/dashboard'), 2500);
+      const issue = data?.data?.issue;
+      toast.success(t('wiz.success', 'Report submitted. Tracking ID {id}', { id: issue?.trackingId ?? '' }));
+      navigate(issue?._id ? `/issue/${issue._id}` : '/dashboard');
     } catch (err) {
-      setFormError(
-        err.response?.data?.message ??
-        err.response?.data?.error ??
-        'Submission failed. Please check all fields and try again.'
-      );
-    } finally {
-      setLoading(false);
+      const status = err.response?.status;
+      setSubmitError(status === 413 ? t('wiz.err.tooLarge') : (err.response?.data?.message ?? t('wiz.err.generic')));
+      setSubmitting(false);
     }
   };
 
-  const handleSidebarToggle = () => {
-    setSidebarOpen(!sidebarOpen);
-  };
+  const labelOf = useCallback((level) => t(`profile.${level}`), [t]);
+  const field = (name) => errors[name] && <p role="alert" className="mt-1 text-sm font-medium text-danger">{errors[name]}</p>;
+  const blocked = locStatus !== 'ready';
 
   return (
-    <div className="min-h-screen flex flex-col bg-background font-sans">
-      {/* ── Header ───────────────────────────────────── */}
-      <AppHeader variant="subpage" title="Report a New Issue" onMenuClick={handleSidebarToggle} />
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+    <AppShell title={t('wiz.title')}>
+      <form onSubmit={submit} noValidate className="mx-auto max-w-2xl space-y-4" aria-describedby="wiz-intro">
+        <p id="wiz-intro" className="text-sm text-on-surface-variant">{t('wiz.intro')}</p>
 
-      {/* ── Form ─────────────────────────────────────── */}
-      <main className={`grow pt-6 pb-28 px-4 transition-all duration-300 ${sidebarOpen ? 'ml-[280px]' : 'ml-0'}`}>
-        <div className="w-full max-w-3xl mx-auto space-y-6">
-          <form
-            id="report-wizard-form"
-            onSubmit={handleSubmit}
-            encType="multipart/form-data"
-            className="panel-card p-6 flex flex-col gap-6"
-            noValidate
-          >
-            {/* Info Banner */}
-            <div className="rounded-xl border border-primary/20 bg-gradient-to-r from-brand-soft to-primary-container/30 p-4">
-              <p className="text-label-md font-semibold text-primary mb-1">Community Reporting Made Simple</p>
-              <p className="text-sm text-on-surface-variant">
-                Share the issue details, location, and evidence so the right authorities can act quickly.
-              </p>
-            </div>
-
-          {/* ── Details section ──────────────────────── */}
-          <section className="space-y-4 rounded-xl border border-outline-variant/60 bg-surface-container-low p-5">
-            <h3 className="text-headline-sm font-semibold text-on-background mb-3">Issue Details</h3>
-            
-            <div>
-              <label className="form-label-brand" htmlFor="wizard-title">Issue Title</label>
-              <input
-                id="wizard-title"
-                type="text"
-                required
-                placeholder="e.g., Broken water pipe on Main St."
-                value={form.title}
-                onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-                className="form-input-brand"
-              />
-            </div>
-
-            <div>
-              <label className="form-label-brand" htmlFor="wizard-category">Category</label>
-              <div className="relative">
-                <select
-                  id="wizard-category"
-                  value={form.category}
-                  onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                  required
-                  className="form-input-brand appearance-none pr-10"
-                >
-                  <option value="" disabled>Select a category</option>
-                  {CATEGORIES.map((c) => (
-                    <option key={c.value} value={c.value}>{c.label}</option>
-                  ))}
-                </select>
-                <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2
-                                 text-on-surface-variant pointer-events-none" style={{ fontSize: '18px' }}>
-                  expand_more
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="form-label-brand" htmlFor="wizard-description">Description</label>
-              <textarea
-                id="wizard-description"
-                rows={3}
-                placeholder="Describe the issue in detail…"
-                value={form.description}
-                onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                className="form-input-brand resize-none"
-              />
-            </div>
-          </section>
-
-          {/* ── Location section ─────────────────────── */}
-          <section className="space-y-4 rounded-xl border border-outline-variant/60 bg-surface-container-low p-5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-headline-sm font-semibold text-on-background">
-                Location Details
-              </h3>
-              <button
-                type="button"
-                onClick={getUserLocation}
-                className="btn-secondary text-sm flex items-center gap-2"
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>my_location</span>
-                Use My Location
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-sm">
-              <CascadeSelect
-                id="wizard-province"
-                label="Province"
-                value={form.province}
-                onChange={(e) => handleLocChange('province', e.target.value)}
-                options={locOptions.provinces}
-                placeholder="Select Province"
-              />
-              <CascadeSelect
-                id="wizard-district"
-                label="District"
-                value={form.district}
-                onChange={(e) => handleLocChange('district', e.target.value)}
-                options={locOptions.districts}
-                disabled={!form.province}
-                placeholder="Select District"
-              />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-sm">
-              <CascadeSelect
-                id="wizard-sector"
-                label="Sector"
-                value={form.sector}
-                onChange={(e) => handleLocChange('sector', e.target.value)}
-                options={locOptions.sectors}
-                disabled={!form.district}
-                placeholder="Select Sector"
-              />
-              <CascadeSelect
-                id="wizard-cell"
-                label="Cell"
-                value={form.cell}
-                onChange={(e) => handleLocChange('cell', e.target.value)}
-                options={locOptions.cells}
-                disabled={!form.sector}
-                placeholder="Select Cell"
-              />
-            </div>
-            <CascadeSelect
-              id="wizard-village"
-              label="Village"
-              value={form.village}
-              onChange={(e) => setForm((p) => ({ ...p, village: e.target.value }))}
-              options={locOptions.villages}
-              disabled={!form.cell}
-              placeholder="Select Village (optional)"
+        <Section title={t('wiz.details')}>
+          <div>
+            <label className="form-label-brand" htmlFor="wiz-title">{t('wiz.issueTitle')}</label>
+            <input
+              id="wiz-title"
+              type="text"
+              maxLength={200}
+              value={form.title}
+              onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder={t('wiz.issueTitlePh')}
+              className="form-input-brand"
             />
-          </section>
-
-          <hr className="border-t border-surface-variant" />
-
-          {/* ── Jurisdiction section ──────────────────── */}
-          <section className="space-y-sm rounded-2xl border border-outline-variant/60 bg-surface-container-low p-md">
-            <h2 className="font-display font-semibold text-headline-sm text-on-background">
-              Target Jurisdiction Level
-            </h2>
-            <p className="text-body-md text-on-surface-variant">
-              Select the administrative level responsible for addressing this issue.
-            </p>
-
-            <div className="flex flex-col gap-sm">
-              {JURISDICTION_LEVELS.map(({ value, label, desc }) => (
-                <label
-                  key={value}
-                  htmlFor={`wizard-jurisdiction-${value}`}
-                  className={`flex items-center gap-3 p-3 rounded-md border cursor-pointer transition-colors
-                    ${form.jurisdiction === value
-                      ? 'border-primary bg-brand-soft'
-                      : 'border-outline-variant hover:bg-surface-container'
-                    }`}
-                >
-                  <input
-                    id={`wizard-jurisdiction-${value}`}
-                    type="radio"
-                    name="jurisdiction"
-                    value={value}
-                    checked={form.jurisdiction === value}
-                    onChange={() => setForm((p) => ({ ...p, jurisdiction: value }))}
-                    className="radio-custom"
-                  />
-                  <div>
-                    <span className="font-semibold text-label-md text-on-background block">{label}</span>
-                    <span className="text-label-sm text-on-surface-variant">{desc}</span>
-                  </div>
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <hr className="border-t border-surface-variant" />
-
-          {/* ── Media upload section ──────────────────── */}
-          <section className="space-y-sm rounded-2xl border border-outline-variant/60 bg-surface-container-low p-md">
-            <div className="flex justify-between items-end mb-1">
-              <h2 className="font-display font-semibold text-headline-sm text-on-background">
-                Evidence Media
-              </h2>
-              <span className="text-label-sm text-on-surface-variant">Optional</span>
-            </div>
-            <p className="text-sm text-on-surface-variant">
-              Add photos or short videos to help the relevant office review the issue faster.
-            </p>
-
-            {/* File errors */}
-            {fileErrors.map((err, i) => (
-              <div key={i}
-                   className="flex items-start gap-2 bg-error-container text-on-error-container
-                              rounded-lg px-sm py-2 text-label-sm animate-fade-in">
-                <span className="material-symbols-outlined icon-fill shrink-0" style={{ fontSize: '16px' }}>error</span>
-                {err}
-              </div>
-            ))}
-
-            {/* Drop zone */}
-            <div
-              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className={`w-full border-2 border-dashed rounded-2xl cursor-pointer flex flex-col items-center
-                          justify-center p-xl relative overflow-hidden transition-all duration-200 group
-                          ${dragging ? 'border-primary bg-brand-soft shadow-[0_12px_35px_-20px_rgba(22,101,52,0.35)]' : 'border-outline-variant bg-surface hover:bg-surface-container-high'}`}
-              role="button"
-              aria-label="Upload evidence files"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
+            {field('title')}
+          </div>
+          <div>
+            <label className="form-label-brand" htmlFor="wiz-category">{t('wiz.category')}</label>
+            <select
+              id="wiz-category"
+              value={form.category}
+              onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
+              className="form-input-brand"
             >
-              <input
-                ref={fileInputRef}
-                id="wizard-media-upload"
-                type="file"
-                accept="image/*,video/*"
-                multiple
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                onChange={(e) => handleFileAdd(e.target.files)}
-              />
-              <div className={`w-12 h-12 rounded-full flex items-center justify-center mb-sm
-                              transition-transform duration-300 group-hover:scale-110
-                              ${dragging ? 'bg-primary-fixed' : 'bg-surface-container-highest'}`}>
-                <span className={`material-symbols-outlined ${dragging ? 'text-primary' : 'text-outline'}`}
-                      style={{ fontSize: '28px' }}>
-                  cloud_upload
-                </span>
-              </div>
-              <span className="font-semibold text-label-md text-on-background text-center mb-xs">
-                {dragging ? 'Drop files here' : 'Tap to upload photos or videos'}
-              </span>
-              <span className="text-label-sm text-outline text-center">
-                Supported: JPG, PNG, MP4, MOV · Max 5MB photos / 25MB videos
-              </span>
-            </div>
+              <option value="">{t('wiz.categoryPh')}</option>
+              {CATEGORIES.map((c) => <option key={c} value={c}>{t(`wiz.cat.${c}`)}</option>)}
+            </select>
+            {field('category')}
+          </div>
+          <div>
+            <label className="form-label-brand" htmlFor="wiz-description">{t('wiz.description')}</label>
+            <textarea
+              id="wiz-description"
+              rows={4}
+              value={form.description}
+              onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+              placeholder={t('wiz.descriptionPh')}
+              className="form-input-brand resize-none"
+            />
+            {field('description')}
+          </div>
+        </Section>
 
-            {/* File previews */}
-            {files.length > 0 && (
-              <div className="grid grid-cols-3 gap-sm mt-sm">
-                {files.map((f, i) => (
-                  <FilePreview
-                    key={i}
-                    file={f}
-                    onRemove={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Error summary */}
-          {formError && (
-            <div className="flex items-center gap-2 bg-error-container text-on-error-container
-                            rounded-lg px-md py-sm text-body-md animate-fade-in">
-              <span className="material-symbols-outlined icon-fill" style={{ fontSize: '18px' }}>error</span>
-              {formError}
+        <Section title={t('wiz.location')} subtitle={t('wiz.locationSub')}>
+          {locStatus === 'error' && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-300 bg-danger-container p-3 text-sm font-medium text-danger">
+              <span className="material-symbols-outlined" aria-hidden="true">error</span>
+              <span className="min-w-0 flex-1">{t('wiz.locLoadError')}</span>
+              <button type="button" onClick={retryLocations} className="btn-secondary !py-1.5">{t('common.retry')}</button>
             </div>
           )}
-        </form>
-        </div>
-      </main>
-          
-      
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {LEVELS.map((level, i) => (
+              <Select
+                key={level}
+                id={`wiz-${level}`}
+                label={labelOf(level)}
+                value={codes[level]}
+                onChange={(e) => onLevelChange(level, e.target.value)}
+                options={options[level]}
+                disabled={locStatus === 'loading' || (i > 0 && !codes[LEVELS[i - 1]]) || options[level].length === 0}
+              />
+            ))}
+          </div>
+          {field('location')}
 
-      {/* ── Fixed submit button ───────────────────────── */}
-      <div className={`fixed bottom-0 left-0 right-0 bg-surface-container-lowest border-t border-surface-variant
-                      shadow-lg px-4 py-4 z-40 transition-all duration-300 ${sidebarOpen ? 'ml-[280px]' : 'ml-0'}`}>
-        <div className="max-w-3xl mx-auto">
-          <button
-            id="wizard-submit-btn"
-            type="submit"
-            form="report-wizard-form"
-            disabled={loading}
-            className="w-full flex items-center justify-center gap-2 py-3 px-4
-                       bg-secondary-container text-on-secondary-container
-                       font-semibold text-sm rounded-xl
-                       hover:opacity-90 active:scale-[0.98] transition-all duration-200
-                       shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {loading ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={locateMe} disabled={geo.busy} className="btn-secondary">
+              <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">my_location</span>
+              {geo.busy ? t('wiz.gpsLocating') : t('wiz.gps')}
+            </button>
+            {coords && (
               <>
-                <span className="material-symbols-outlined animate-spin" style={{ fontSize: '20px' }}>
-                  progress_activity
+                <span className="rounded-full bg-success-container px-3 py-1 text-xs font-semibold text-on-success-container" data-testid="gps-preview">
+                  {t('wiz.gpsSet', 'Pinned: {lat}, {lng}', { lat: coords.lat.toFixed(5), lng: coords.lng.toFixed(5) })}
                 </span>
-                Submitting Report…
-              </>
-            ) : (
-              <>
-                <span className="material-symbols-outlined icon-fill" style={{ fontSize: '20px' }}>send</span>
-                Submit Community Report
+                <button type="button" onClick={() => setCoords(null)} className="text-sm font-semibold text-navy underline">{t('wiz.gpsClear')}</button>
               </>
             )}
-          </button>
-        </div>
-      </div>
+          </div>
+          {geo.error && <p role="alert" className="text-sm font-medium text-danger">{geo.error}</p>}
+        </Section>
 
-      {/* ── Success toast ─────────────────────────────── */}
-      {toast && (
-        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 pointer-events-none
-                        flex items-center gap-3 bg-primary-container text-on-primary-container
-                        px-6 py-3 rounded-full shadow-lg animate-slide-up-fade">
-          <span className="material-symbols-outlined icon-fill" style={{ fontSize: '20px' }}>check_circle</span>
-          <span className="font-semibold text-label-md">Report submitted successfully!</span>
-        </div>
-      )}
-    </div>
+        <Section title={t('wiz.target')} subtitle={t('wiz.targetSub')}>
+          {path.length === 0 ? (
+            <p className="text-sm text-on-surface-variant">{t('wiz.targetNeedLocation')}</p>
+          ) : (
+            <div role="radiogroup" aria-label={t('wiz.target')} className="space-y-2">
+              {path.map((code, i) => {
+                const depth = i + 1;
+                const checked = effectiveDepth === depth;
+                return (
+                  <label
+                    key={code}
+                    className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${checked ? 'border-navy bg-navy-soft' : 'border-outline-variant hover:bg-surface-container-lowest'}`}
+                  >
+                    <input
+                      type="radio"
+                      name="wiz-target"
+                      checked={checked}
+                      onChange={() => setTargetDepth(depth)}
+                      className="mt-1 h-4 w-4 accent-navy"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold text-on-surface">
+                        {t(`wiz.target.${depth}`)}
+                        <span className="ml-2 font-normal text-on-surface-variant">{options[LEVELS[i]].find((o) => o.value === code)?.label}</span>
+                      </span>
+                      <span className="block text-sm text-on-surface-variant">{t(`wiz.target.${depth}d`)}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          {field('target')}
+        </Section>
+
+        <Section title={t('wiz.anon')}>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={form.isAnonymous}
+              onChange={(e) => setForm((p) => ({ ...p, isAnonymous: e.target.checked }))}
+              className="mt-1 h-5 w-5 accent-navy"
+            />
+            <span className="text-sm text-on-surface-variant">{t('wiz.anonHelp')}</span>
+          </label>
+        </Section>
+
+        {showDup && (
+          <section className="rounded-2xl border border-amber-300 bg-warning-container p-4" aria-live="polite" data-testid="duplicates">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-bold text-on-warning-container">{t('wiz.dup.title')}</h2>
+                <p className="text-sm text-on-warning-container/80">{dupReady ? t('wiz.dup.sub') : t('wiz.dup.loading')}</p>
+              </div>
+              <button type="button" onClick={() => setDismissedKey(dupKey)} className="shrink-0 rounded-full px-3 py-1 text-sm font-semibold text-on-warning-container hover:bg-white/50">
+                {t('wiz.dup.dismiss')}
+              </button>
+            </div>
+            {dupReady && (
+              <ul className="mt-3 space-y-2">
+                {dup.issues.map((item) => (
+                  <li key={item._id} className="flex items-center gap-3 rounded-xl bg-white p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-mono text-xs font-bold text-navy">{item.trackingId}</p>
+                      <p className="truncate text-sm font-semibold text-on-surface">{item.title}</p>
+                      <p className="text-xs text-on-surface-variant">{t('card.upvotes', '{n} upvotes', { n: item.upvoteCount })}</p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-pressed={item.hasUpvoted}
+                      disabled={votingId === item._id}
+                      onClick={() => toggleVote(item)}
+                      className={`inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border px-3 text-sm font-bold ${item.hasUpvoted ? 'border-navy bg-navy text-white' : 'border-navy text-navy hover:bg-navy-soft'}`}
+                    >
+                      <span className={`material-symbols-outlined ${item.hasUpvoted ? 'icon-fill' : ''}`} style={{ fontSize: '18px' }} aria-hidden="true">thumb_up</span>
+                      {item.hasUpvoted ? t('wiz.dup.added') : t('wiz.dup.meToo')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        <Section title={t('wiz.media')} subtitle={t('wiz.mediaSub')}>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => cameraRef.current?.click()} disabled={files.length >= MAX_FILES || submitting} className="btn-secondary">
+              <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">photo_camera</span>
+              {t('wiz.takePhoto')}
+            </button>
+            <button type="button" onClick={() => pickerRef.current?.click()} disabled={files.length >= MAX_FILES || submitting} className="btn-secondary">
+              <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">upload_file</span>
+              {t('wiz.chooseFiles')}
+            </button>
+            <input ref={cameraRef} type="file" accept="image/jpeg,image/png" capture="environment" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={onPick} data-testid="camera-input" />
+            <input ref={pickerRef} type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime,video/3gpp" multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={onPick} data-testid="file-input" />
+          </div>
+
+          {mediaErrors.map((m) => <p key={m} role="alert" className="text-sm font-medium text-danger">{m}</p>)}
+          {mediaNotes.map((m) => <p key={m} className="text-sm font-medium text-success">{m}</p>)}
+
+          {files.length > 0 && (
+            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {files.map(({ id, file, preview }) => (
+                <li key={id} className="relative overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
+                  {file.type.startsWith('video') ? (
+                    <video src={preview} muted className="h-20 w-full object-cover" />
+                  ) : (
+                    <img src={preview} alt={file.name} className="h-20 w-full object-cover" />
+                  )}
+                  <p className="truncate px-1 py-0.5 text-[11px] text-on-surface-variant">{formatFileSize(file.size)}</p>
+                  <button
+                    type="button"
+                    onClick={() => removeFile(id)}
+                    disabled={submitting}
+                    aria-label={t('wiz.remove', 'Remove {name}', { name: file.name })}
+                    className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: '16px' }} aria-hidden="true">close</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        {submitError && <p role="alert" className="rounded-xl bg-danger-container px-4 py-3 text-sm font-medium text-danger">{submitError}</p>}
+
+        {submitting && files.length > 0 && (
+          <div role="progressbar" aria-label={t('wiz.progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="h-2.5 overflow-hidden rounded-full bg-surface-container-high">
+            <div className="h-full bg-cta transition-[width]" style={{ width: `${progress}%` }} />
+          </div>
+        )}
+
+        <button type="submit" disabled={submitting || blocked} className="btn-cta w-full !py-3" data-testid="wizard-submit">
+          {submitting ? t('wiz.submitting', 'Uploading {n}%', { n: progress }) : t('wiz.submit')}
+        </button>
+      </form>
+    </AppShell>
   );
 }

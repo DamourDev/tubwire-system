@@ -1,5 +1,7 @@
 /** Flat en/rw dictionary. Keys are dotted; `t(key, fallback)` falls back to en, then fallback. */
 
+import { citizenEn, citizenRw } from './citizenKeys';
+
 export const translations = {
   en: {
     'brand.tag': 'Civic Action',
@@ -128,6 +130,7 @@ export const translations = {
     'profile.err.nameRequired': 'Full name is required.',
     'profile.err.phoneRequired': 'Phone number is required.',
     'profile.signOut': 'Sign out',
+    ...citizenEn,
   },
   rw: {
     'brand.tag': 'Ibikorwa by’Abaturage',
@@ -256,5 +259,6 @@ export const translations = {
     'profile.err.nameRequired': 'Amazina arakenewe.',
     'profile.err.phoneRequired': 'Numero ya telefone irakenewe.',
     'profile.signOut': 'Sohoka',
+    ...citizenRw,
   },
 };

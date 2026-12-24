@@ -131,6 +131,37 @@ Cell count is **2,149** in both `rwanda_hierarchy.json` and `data.json` (5 provi
 
 **Screens done:** Landing (live `GET /issues/public-stats`; `avgResponseTimeHours` null shows "Building baseline"), Login, Register, Profile (cascading `/locations/*` default location, saved through `PUT /auth/profile`).
 
-**Remaining frontend work.** Move Citizen portal + Map to `AppShell` (dashboard, report wizard with default-location pre-fill, issue detail, notifications), then Leader, Team and Admin portals. Those pages still use the drawer `Sidebar` and have existing ESLint errors.
+**Remaining frontend work.** See "Citizen portal and map" below for what is done; the rest is listed there.
 
 **Remaining backend item.** Clear `assignedTo` when an issue is escalated or re-escalated above the assignee's tier.
+
+## Citizen portal and map
+
+**Screens (all inside `AppShell`, no drawer/header duplication):** `/dashboard` (`CitizenDashboard`), `/report` (`ReportWizard`), `/issue/:id` (`IssueDetailPage`, all roles), `/map` (`MapPage`, citizens and leaders; the shell shows the viewer's role links). Routes in `App.jsx` are unchanged.
+
+**Shared pieces (new):** `components/issues/` `ConfirmArchiveModal`, `StarRating`, `useLocationNames` (cached `GET /locations/path/:code` names, plus `depthOf` and `issueMedia` helpers). `IssueCard` now takes `onClick`, `onConfirm`, `onReEscalate` (a missing handler hides that button). `ReEscalateModal` takes `issue`, `onClose`, `onDone`. Copy lives in `i18n/citizenKeys.js` (spread into `translations.js`), en + rw.
+
+**Behaviour notes**
+- Dashboard: status tabs use `GET /issues/stats` counts; list uses `GET /issues?status&search&sort`. The amber decision bar (Confirm & Archive, Re-Escalate) shows on every Solved card; the report FAB sits above the mobile bottom nav with safe-area clearance.
+- Wizard: pre-fills `user.defaultLocation`; location load failure shows an inline Retry and blocks submit (no hardcoded province fallback). One radio card per tier in the chosen path, default Cell. Duplicate check queries `nearby-open` with the Cell code (Sector code when no cell), because a Village code only matches issues filed at village depth. Uploads must be sent with an explicit `Content-Type: multipart/form-data`: the client default is JSON, and axios then flattens the FormData to JSON and the files are silently dropped (the issue is created without media). `onUploadProgress` drives the bar; 413 and 400 are translated.
+- Detail: tracking ID copy, evidence in `MediaLightbox`, emerald resolution card, citizen decision panel, timeline by `note.kind`, comment composer (closed when Archived), 403/404 `EmptyState`s.
+- Map: Leaflet + react-leaflet + OpenStreetMap tiles were already installed and are kept. Marker icons are now bundled from `leaflet/dist/images` instead of unpkg. Only issues with finite numeric `coordinates.lat/lng` get a pin; a chip counts pinned vs without coordinates. The map wrapper uses `isolate` so Leaflet panes cannot cover the header or bottom nav.
+
+**Backend findings (not changed)**
+- `GET /issues/:id` hides `upvotes` for non-admins, so the detail page cannot tell whether the viewer already upvoted. It reads `hasUpvoted` from `nearby-open` when the issue is at Sector depth or deeper and otherwise starts unknown (the first toggle reveals the state). Exposing `hasUpvoted` on the issue view would remove the workaround. In practice a citizen can only open their own issues, so this only matters for a future leader or public view.
+- Escalation still does not clear `assignedTo` (unchanged item).
+
+**Live browser verification.** Real Chrome driven by a temporary `playwright-core` kept outside the repo. Temporary backend on port 5055 against `tubwire_test` only (`DISABLE_EMAIL=true`), frontend built with `VITE_API_URL` pointing at it and served by `vite preview` on 4173, fresh browser contexts with service workers blocked. Seed: 1 admin, 1 Cell Leader, 2 citizens, a Pending issue with coordinates, 2 Solved issues with resolution notes, 1 public duplicate without coordinates.
+- Viewports 360x800, 768x1024, 1280x720, 1440x900: Landing, Login, Register, Profile, Dashboard, Report, Issue detail and Map had no horizontal overflow, no console or page errors and no unexpected 4xx/5xx; `ReEscalateModal` fit all four viewports.
+- Flows passed end to end at 360x800: login, EN/RW toggle, Profile default-location save, dashboard tabs/search/sort/empty state, wizard (pre-filled location, 5 tier cards, duplicate list + Me Too, anonymous and Security hide duplicates, GPS pin, oversize PNG compressed, thumbnails, upload, redirect to the new issue), detail (lightbox, copy ID, comment), re-escalate to a higher tier with reason chip, Confirm & Archive with a star rating and closed comments, 403 and 404 states, map pins vs unpinned counter, popup link, empty state, and a Cell Leader viewing the map in the leader shell.
+- Bugs caught and fixed: (1) report media was dropped because of the JSON default header (above); (2) duplicate check used the Village code and found nothing; (3) the map bottom edge reached under the mobile bottom nav at 360x800 (height formula adjusted).
+- Cleanup: servers stopped, test uploads removed, `tubwire_test` dropped, `tubwire` unchanged (6 users, 0 notifications, 1 issue before and after).
+
+**Remaining work**
+- Leader dashboard: 6 API mismatches, master-detail view, delegation, CSV export, Manage Team.
+- Admin dashboard: the "1 + 5" checklist and user directory.
+- `NotificationsPage` inside `AppShell` (it also still has ESLint errors).
+- Small backend tweaks: clear `assignedTo` on escalation; accept `preferredLanguage` in `/api/auth/register`.
+- Full ESLint cleanup of the untouched pages.
+- Bundle code-splitting (main chunk is about 646 kB, 197 kB gzip).
+- Final security verification suite.

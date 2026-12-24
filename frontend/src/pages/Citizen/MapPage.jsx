@@ -1,313 +1,187 @@
 /**
- * MapPage — Interactive community map for issue location selection
- *
- * Features:
- * - Real user geolocation via browser Geolocation API
- * - Interactive map for selecting issue locations
- * - Issue markers with status indicators
- * - Quick report creation from map locations
- * - Location-based issue filtering
+ * MapPage — issues that carry real coordinates, shown on a Leaflet/OpenStreetMap map.
+ * Pins are never invented: a report without valid numeric lat/lng is only counted.
  */
 
-import { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import AppHeader from '../../components/layout/AppHeader';
-import Sidebar from '../../components/layout/Sidebar';
+import 'leaflet/dist/leaflet.css';
+import markerIcon from 'leaflet/dist/images/marker-icon.png';
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
+import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
+import AppShell from '../../components/layout/AppShell';
+import StatusBadge from '../../components/common/StatusBadge';
+import SlaBadge from '../../components/common/SlaBadge';
+import EmptyState from '../../components/common/EmptyState';
+import { SkeletonBlock } from '../../components/common/Skeleton';
 
-// Fix Leaflet's default icon path issues in React
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+const pinIcon = L.icon({
+  iconUrl: markerIcon,
+  iconRetinaUrl: markerIcon2x,
+  shadowUrl: markerShadow,
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
+  popupAnchor: [1, -34],
+  shadowSize: [41, 41],
 });
 
-const FILTERS = ['All', 'Infrastructure', 'Sanitation', 'Safety'];
+const RWANDA_CENTER = [-1.94, 29.87];
+const STATUS_CHIPS = [
+  { value: '', labelKey: 'map.all' },
+  { value: 'Pending', labelKey: 'dash.tab.pending' },
+  { value: 'In Progress', labelKey: 'dash.tab.inProgress' },
+  { value: 'Reported to Higher Level', labelKey: 'dash.tab.reported' },
+  { value: 'Solved', labelKey: 'dash.tab.solved' },
+  { value: 'Archived', labelKey: 'dash.tab.archived' },
+];
+const CATEGORIES = ['Water', 'Road', 'Electricity', 'Security', 'Social Welfare'];
+
+/** The issue's point, or null when it has no valid numeric coordinates. */
+function pointOf(issue) {
+  const lat = issue?.coordinates?.lat;
+  const lng = issue?.coordinates?.lng;
+  const ok = typeof lat === 'number' && typeof lng === 'number'
+    && Number.isFinite(lat) && Number.isFinite(lng)
+    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  return ok ? [lat, lng] : null;
+}
+
+function FitToPins({ points }) {
+  const map = useMap();
+  useEffect(() => {
+    if (points.length === 1) map.setView(points[0], 14);
+    else if (points.length > 1) map.fitBounds(points, { padding: [40, 40], maxZoom: 15 });
+  }, [map, points]);
+  return null;
+}
+
+function Chip({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`min-h-9 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold ${active ? 'border-navy bg-navy text-white' : 'border-outline-variant bg-white text-on-surface-variant hover:bg-surface-container'}`}
+    >
+      {children}
+    </button>
+  );
+}
 
 export default function MapPage() {
+  const { user } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
-  const location = useLocation();
-  const [activeFilter, setActiveFilter] = useState('All');
-  const [coords, setCoords] = useState(null);
-  const [locError, setLocError] = useState(null);
-  const [locLoading, setLocLoading] = useState(true);
-  const [issues, setIssues] = useState([]);
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    return localStorage.getItem('sidebarOpen') === 'true';
-  });
-  const [selectedLocation, setSelectedLocation] = useState(null);
-  const [isSelectingLocation, setIsSelectingLocation] = useState(false);
+  const [status, setStatus] = useState('');
+  const [category, setCategory] = useState('');
+  const [tick, setTick] = useState(0);
+  const [result, setResult] = useState({ key: '', issues: [], failed: false });
 
-  // Check if we're in location selection mode (coming from report page)
-  const isReportMode = location.state?.selectLocation || false;
-
-  // Persist sidebar state
-  useEffect(() => {
-    localStorage.setItem('sidebarOpen', sidebarOpen.toString());
-  }, [sidebarOpen]);
-
-  const filteredIssues = activeFilter === 'All'
-    ? issues
-    : issues.filter((issue) => issue.category === activeFilter);
-
-  const getIssueCoordinates = (issue) => {
-    const candidate = issue?.coordinates ?? issue?.location?.coordinates ?? issue?.geo ?? null;
-    if (Array.isArray(candidate) && candidate.length >= 2) {
-      const [lng, lat] = candidate;
-      return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
-    }
-
-    const lat = Number(issue?.latitude ?? issue?.lat ?? issue?.location?.lat);
-    const lng = Number(issue?.longitude ?? issue?.lng ?? issue?.location?.lng);
-    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
-  };
+  const key = `${status}|${category}|${tick}`;
+  const loading = result.key !== key;
 
   useEffect(() => {
-    api.get('/issues').then(({ data }) => {
-      const fetched = Array.isArray(data) ? data : (data?.data?.issues ?? data?.issues ?? []);
-      setIssues(fetched);
-    }).catch(() => {});
-    if (!navigator.geolocation) {
-      setLocError('Geolocation is not supported by your browser.');
-      setLocLoading(false);
-      return;
-    }
+    let cancelled = false;
+    const params = {};
+    if (status) params.status = status;
+    if (category) params.category = category;
+    api.get('/issues', { params })
+      .then(({ data }) => { if (!cancelled) setResult({ key, issues: data?.data?.issues ?? [], failed: false }); })
+      .catch(() => { if (!cancelled) setResult({ key, issues: [], failed: true }); });
+    return () => { cancelled = true; };
+  }, [key, status, category]);
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setLocLoading(false);
-      },
-      (err) => {
-        console.warn('Geolocation error:', err.message);
-        setLocError('Location access was denied. Showing default map.');
-        // Fallback to Kigali, Rwanda
-        setCoords({ lat: -1.9441, lng: 30.0619 });
-        setLocLoading(false);
-      },
-      { timeout: 8000, enableHighAccuracy: true }
-    );
-  }, []);
-
-  // A component to re-center the map when coords change
-  function ChangeView({ center }) {
-    const map = useMap();
-    map.setView(center, map.getZoom());
-    return null;
-  }
-
-  // Component for handling map clicks when selecting location
-  function LocationSelector() {
-    useMapEvents({
-      click(e) {
-        if (isReportMode || isSelectingLocation) {
-          setSelectedLocation({ lat: e.latlng.lat, lng: e.latlng.lng });
-        }
-      },
-    });
-    return null;
-  }
-
-  const handleLocationSelect = () => {
-    if (selectedLocation) {
-      // Navigate to report page with selected coordinates
-      navigate('/report', { 
-        state: { 
-          selectedLocation: selectedLocation,
-          fromMap: true 
-        } 
-      });
-    }
-  };
-
-  const handleSidebarToggle = () => {
-    setSidebarOpen(!sidebarOpen);
-  };
+  const pinned = useMemo(
+    () => result.issues.map((issue) => ({ issue, point: pointOf(issue) })).filter((x) => x.point),
+    [result.issues],
+  );
+  const points = useMemo(() => pinned.map((x) => x.point), [pinned]);
+  const unpinned = result.issues.length - pinned.length;
 
   return (
-    <div className="h-screen bg-canvas text-on-background font-sans flex flex-col overflow-hidden">
-      <AppHeader 
-        variant="subpage" 
-        title={isReportMode ? "Select Issue Location" : "Community Map"} 
-        onMenuClick={handleSidebarToggle} 
-      />
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-
-      <div className={`flex-1 relative flex pt-0 transition-all duration-300 ${sidebarOpen ? 'ml-[280px]' : 'ml-0'}`}>
-
-        {/* Header info banner for report mode */}
-        {isReportMode && (
-          <div className="absolute top-4 left-4 right-4 z-20 bg-secondary-container/95 backdrop-blur-md 
-                          border border-secondary/20 rounded-xl p-4 shadow-lg">
-            <div className="flex items-center gap-3">
-              <span className="material-symbols-outlined text-secondary text-xl">location_searching</span>
-              <div>
-                <p className="font-semibold text-secondary text-sm">Select Issue Location</p>
-                <p className="text-xs text-on-surface-variant">Tap on the map to pinpoint where the issue is located</p>
-              </div>
-            </div>
-            {selectedLocation && (
-              <button
-                onClick={handleLocationSelect}
-                className="w-full mt-3 btn-primary text-sm py-2"
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>check</span>
-                Use This Location
-              </button>
-            )}
+    <AppShell title={t('map.title')}>
+      <div className="space-y-2">
+        <div className="-mx-4 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:px-0" role="group" aria-label={t('map.filterStatus')}>
+          <div className="flex w-max gap-2 pb-1">
+            {STATUS_CHIPS.map((c) => (
+              <Chip key={c.value || 'all'} active={status === c.value} onClick={() => setStatus(c.value)}>{t(c.labelKey)}</Chip>
+            ))}
           </div>
-        )}
-
-        {/* Filter pills overlay */}
-        {!isReportMode && (
-          <div className="absolute top-4 right-4 left-4 z-10 overflow-x-auto no-scrollbar pb-2">
-            <div className="flex gap-2 min-w-max">
-              {FILTERS.map((filter) => (
-                <button
-                  key={filter}
-                  onClick={() => setActiveFilter(filter)}
-                  className={`px-4 py-2 rounded-full text-sm font-semibold shadow-sm transition-all border ${
-                    activeFilter === filter
-                      ? 'bg-brand text-on-primary border-brand'
-                      : 'bg-surface/90 backdrop-blur-md text-on-surface hover:bg-surface-variant border-outline-variant/50'
-                  }`}
-                >
-                  {filter}
-                </button>
-              ))}
-            </div>
+        </div>
+        <div className="-mx-4 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:px-0" role="group" aria-label={t('map.filterCategory')}>
+          <div className="flex w-max gap-2 pb-1">
+            <Chip active={category === ''} onClick={() => setCategory('')}>{t('map.all')}</Chip>
+            {CATEGORIES.map((c) => (
+              <Chip key={c} active={category === c} onClick={() => setCategory(c)}>{t(`wiz.cat.${c}`)}</Chip>
+            ))}
           </div>
-        )}
+        </div>
 
-        {/* Map area */}
-        <div className="flex-1 relative bg-surface-variant">
-          {locLoading ? (
-            /* Loading skeleton */
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-surface-container">
-              <div className="w-14 h-14 rounded-full border-4 border-primary border-t-transparent animate-spin" />
-              <p className="text-body-md text-on-surface-variant font-medium">Locating you…</p>
-            </div>
-          ) : coords ? (
-            <MapContainer center={[coords.lat, coords.lng]} zoom={14} className="w-full h-full z-0">
-              <ChangeView center={[coords.lat, coords.lng]} />
-              <LocationSelector />
+        <div className="flex flex-wrap items-center gap-2">
+          {!loading && !result.failed && (
+            <p
+              className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-white px-3 py-1 text-sm font-semibold text-navy"
+              data-testid="map-counter"
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">pin_drop</span>
+              {t('map.counter', '{pinned} on map · {unpinned} without coordinates', { pinned: pinned.length, unpinned })}
+            </p>
+          )}
+          {user?.role === 'Citizen' && (
+            <Link to="/report" className="btn-cta !py-1.5">
+              <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">add_circle</span>
+              {t('map.report')}
+            </Link>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3">
+        {loading ? (
+          <SkeletonBlock className="h-[calc(100dvh-21.5rem)] min-h-72 w-full md:h-[calc(100dvh-16rem)]" />
+        ) : result.failed ? (
+          <EmptyState icon="cloud_off" title={t('map.error')} actionLabel={t('common.retry')} onAction={() => setTick((n) => n + 1)} />
+        ) : pinned.length === 0 ? (
+          <EmptyState icon="location_off" title={t('map.empty.title')} description={t('map.empty.body')} />
+        ) : (
+          <div className="isolate h-[calc(100dvh-21.5rem)] min-h-72 overflow-hidden rounded-2xl border border-outline-variant md:h-[calc(100dvh-16rem)]" role="region" aria-label={t('map.mapLabel')}>
+            <MapContainer center={RWANDA_CENTER} zoom={8} className="h-full w-full">
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
-              
-              {/* User location marker */}
-              <Marker position={[coords.lat, coords.lng]}>
-                <Popup>You are here</Popup>
-              </Marker>
-
-              {/* Selected location marker (for report mode) */}
-              {selectedLocation && (
-                <Marker 
-                  position={[selectedLocation.lat, selectedLocation.lng]}
-                  icon={new L.Icon({
-                    iconUrl: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZlYTYxOSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTEyIDJDOC4xMyAyIDUgNS4xMyA1IDljMCA1LjI1IDcgMTMgNyAxM3M3LTcuNzUgNy0xM2MwLTMuODctMy4xMy03LTctN3ptMCA5LjVjLTEuMzggMC0yLjUtMS4xMi0yLjUtMi41cy0xLjEyLTIuNSAyLjUtMi41IDIuNSAxLjEyIDIuNSAyLjUtMS4xMiAyLjUtMi41IDIuNXoiLz4KPHN2Zz4K',
-                    iconSize: [32, 32],
-                    iconAnchor: [16, 32],
-                    popupAnchor: [0, -32],
-                  })}
-                >
-                  <Popup>Selected location for issue report</Popup>
-                </Marker>
-              )}
-              
-              {/* Existing issues markers */}
-              {!isReportMode && filteredIssues.filter(Boolean).map((issue) => {
-                const point = getIssueCoordinates(issue);
-                if (!point) return null;
-
-                return (
-                  <Marker key={issue._id || issue.id} position={[point.lat, point.lng]}>
-                    <Popup>
-                      <div className="text-sm">
-                        <strong className="block mb-1">{issue.title}</strong>
-                        <span className="text-xs bg-surface-variant px-2 py-1 rounded">{issue.status}</span>
-                        <button 
-                          onClick={() => navigate(`/issue/${issue._id || issue.id}`)} 
-                          className="block mt-2 text-brand underline text-xs hover:no-underline"
-                        >
-                          View details
-                        </button>
+              <FitToPins points={points} />
+              {pinned.map(({ issue, point }) => (
+                <Marker key={issue._id} position={point} icon={pinIcon}>
+                  <Popup>
+                    <div className="min-w-44 space-y-1.5 text-sm">
+                      <p className="font-mono text-xs font-bold text-navy">{issue.trackingId}</p>
+                      <p className="font-semibold text-on-surface">{issue.title}</p>
+                      <p className="text-xs text-on-surface-variant">{issue.category}</p>
+                      <div className="flex flex-wrap gap-1">
+                        <StatusBadge status={issue.status} />
+                        <SlaBadge status={issue.status} createdAt={issue.createdAt} />
                       </div>
-                    </Popup>
-                  </Marker>
-                );
-              })}
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/issue/${issue._id}`)}
+                        className="text-sm font-bold text-navy underline"
+                      >
+                        {t('map.viewIssue')}
+                      </button>
+                    </div>
+                  </Popup>
+                </Marker>
+              ))}
             </MapContainer>
-          ) : (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-              <span className="material-symbols-outlined text-outline" style={{ fontSize: '48px' }}>map</span>
-              <p className="text-body-md text-on-surface-variant">Unable to load map.</p>
-            </div>
-          )}
-
-          {/* Location error banner */}
-          {locError && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 w-max max-w-xs z-20
-                            bg-amber-50 text-amber-800 border border-amber-200
-                            px-4 py-2 rounded-full shadow-md text-sm font-medium
-                            flex items-center gap-2">
-              <span className="material-symbols-outlined icon-fill" style={{ fontSize: '16px' }}>warning</span>
-              {locError}
-            </div>
-          )}
-
-          {/* Location info badge — bottom left */}
-          {coords && !locLoading && (
-            <div className="absolute bottom-4 left-4 z-20
-                            bg-surface/90 backdrop-blur-md px-4 py-2 rounded-full
-                            shadow-lg border border-outline-variant text-sm font-medium
-                            flex items-center gap-2 whitespace-nowrap">
-              <span className="material-symbols-outlined icon-fill text-brand" style={{ fontSize: '18px' }}>
-                my_location
-              </span>
-              {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
-            </div>
-          )}
-
-          {/* Report button overlay */}
-          {!isReportMode && (
-            <button
-              onClick={() => navigate('/report')}
-              className="absolute bottom-4 right-4 z-20
-                         flex items-center gap-2 px-5 py-3 rounded-full
-                         bg-secondary-container text-on-secondary-container
-                         font-semibold text-sm shadow-lg
-                         hover:scale-105 active:scale-95 transition-all duration-200"
-            >
-              <span className="material-symbols-outlined icon-fill" style={{ fontSize: '18px' }}>add_circle</span>
-              Report Issue
-            </button>
-          )}
-
-          {/* Location selection toggle */}
-          {!isReportMode && (
-            <button
-              onClick={() => setIsSelectingLocation(!isSelectingLocation)}
-              className={`absolute bottom-4 left-4 z-20 flex items-center gap-2 px-4 py-3 rounded-full
-                         font-semibold text-sm shadow-lg transition-all duration-200
-                         ${isSelectingLocation 
-                           ? 'bg-primary text-on-primary' 
-                           : 'bg-surface/90 backdrop-blur-md text-on-surface hover:bg-surface-variant border border-outline-variant/50'
-                         }`}
-            >
-              <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>
-                {isSelectingLocation ? 'cancel' : 'location_searching'}
-              </span>
-              {isSelectingLocation ? 'Cancel Selection' : 'Select Location'}
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
-    </div>
+    </AppShell>
   );
 }

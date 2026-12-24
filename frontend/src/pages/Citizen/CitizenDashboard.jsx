@@ -1,363 +1,187 @@
 /**
- * CitizenDashboard — citizen issue feed (Screen 2 of stitch_design.html)
- *
- * Features:
- * - Emerald-800 top navigation bar with profile avatar
- * - Horizontal scrollable filter pills (All / Pending / In Progress / Solved)
- * - Bottom navigation bar (Feed / Map / Notifications / Profile)
- * - Issues feed from GET /api/issues mapped to IssueCard
- * - Floating amber-500 (+) FAB → /report
- * - Re-Escalate modal overlay (triggered from IssueCard for "Solved" issues)
+ * CitizenDashboard — the citizen's own reports: status tabs with live counts, search,
+ * sort, decision bar on Solved cards (confirm or re-escalate) and the amber report FAB.
  */
 
-import { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { useToast } from '../../context/ToastContext';
 import api from '../../services/api';
-import AppHeader from '../../components/layout/AppHeader';
-import Sidebar from '../../components/layout/Sidebar';
+import AppShell from '../../components/layout/AppShell';
 import IssueCard from '../../components/issues/IssueCard';
+import ConfirmArchiveModal from '../../components/issues/ConfirmArchiveModal';
+import EmptyState from '../../components/common/EmptyState';
+import { SkeletonCard } from '../../components/common/Skeleton';
 import ReEscalateModal from './ReEscalateModal';
 
-const FILTERS = ['All', 'Pending', 'In Progress', 'Solved'];
-
-const NAV_ITEMS = [
-  { id: 'nav-feed',          label: 'Feed',          icon: 'rss_feed',      path: '/dashboard' },
-  { id: 'nav-map',           label: 'Map',           icon: 'map',           path: '/map' },
-  { id: 'nav-notifications', label: 'Notifications', icon: 'notifications', path: '/notifications' },
-  { id: 'nav-profile',       label: 'Profile',       icon: 'person',        path: '/profile' },
+const TABS = [
+  { id: 'all', status: '', labelKey: 'dash.tab.all', stat: 'total' },
+  { id: 'pending', status: 'Pending', labelKey: 'dash.tab.pending', stat: 'pending' },
+  { id: 'inProgress', status: 'In Progress', labelKey: 'dash.tab.inProgress', stat: 'inProgress' },
+  { id: 'reported', status: 'Reported to Higher Level', labelKey: 'dash.tab.reported', stat: 'reportedToHigherLevel' },
+  { id: 'solved', status: 'Solved', labelKey: 'dash.tab.solved', stat: 'solved' },
+  { id: 'archived', status: 'Archived', labelKey: 'dash.tab.archived', stat: 'archived' },
+];
+const SORTS = [
+  { id: 'newest', labelKey: 'dash.sort.newest' },
+  { id: 'oldest', labelKey: 'dash.sort.oldest' },
+  { id: 'upvotes', labelKey: 'dash.sort.upvotes' },
 ];
 
-/* ── Skeleton card for loading state ──────────────────── */
-function SkeletonCard() {
-  return (
-    <div className="bg-surface-container-lowest rounded-lg border border-outline-variant p-md shadow-card space-y-sm">
-      <div className="flex items-center gap-2">
-        <div className="skeleton w-10 h-10 rounded-full" />
-        <div className="flex-1 space-y-1.5">
-          <div className="skeleton h-4 rounded w-2/3" />
-          <div className="skeleton h-3 rounded w-1/3" />
-        </div>
-        <div className="skeleton h-6 rounded-full w-16" />
-      </div>
-      <div className="skeleton h-28 rounded" />
-      <div className="skeleton h-3 rounded w-full" />
-      <div className="flex justify-between">
-        <div className="skeleton h-3 rounded w-1/4" />
-        <div className="skeleton h-3 rounded w-1/3" />
-      </div>
-    </div>
-  );
-}
-
-/* ── Main Dashboard ───────────────────────────────────── */
 export default function CitizenDashboard() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const { t } = useLanguage();
+  const toast = useToast();
   const navigate = useNavigate();
 
-  const [issues, setIssues]           = useState([]);
-  const [loading, setLoading]         = useState(true);
-  const [error, setError]             = useState('');
-  const [activeFilter, setActiveFilter] = useState('All');
+  const [tab, setTab] = useState('all');
+  const [sort, setSort] = useState('newest');
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [tick, setTick] = useState(0);
+  const [result, setResult] = useState({ key: '', issues: [], failed: false });
+  const [stats, setStats] = useState(null);
+  const [confirmIssue, setConfirmIssue] = useState(null);
   const [escalateIssue, setEscalateIssue] = useState(null);
-  const [activeNav, setActiveNav]     = useState('Feed');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const fetchIssues = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params = {};
-      const statusMap = {
-        All: '',
-        Pending: 'Pending',
-        'In Progress': 'In Progress',
-        Solved: 'Solved'
-      };
+  // Debounce the search box into the query.
+  useEffect(() => {
+    const id = setTimeout(() => setSearch(searchInput.trim()), 300);
+    return () => clearTimeout(id);
+  }, [searchInput]);
 
-      const selectedStatus = statusMap[activeFilter];
-      if (selectedStatus) params.status = selectedStatus;
+  const status = TABS.find((x) => x.id === tab)?.status ?? '';
+  const key = `${status}|${sort}|${search}|${tick}`;
+  const loading = result.key !== key;
 
-      const { data } = await api.get('/issues', { params });
-      setIssues(Array.isArray(data) ? data : (data?.data?.issues ?? data?.issues ?? []));
-    } catch {
-      setError('Failed to load issues. Pull down to retry.');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeFilter]);
+  useEffect(() => {
+    let cancelled = false;
+    const params = { sort };
+    if (status) params.status = status;
+    if (search) params.search = search;
+    api.get('/issues', { params })
+      .then(({ data }) => {
+        if (!cancelled) setResult({ key, issues: data?.data?.issues ?? [], failed: false });
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ key, issues: [], failed: true });
+      });
+    return () => { cancelled = true; };
+  }, [key, status, sort, search]);
 
-  useEffect(() => { fetchIssues(); }, [fetchIssues]);
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/issues/stats')
+      .then(({ data }) => { if (!cancelled) setStats(data?.data ?? null); })
+      .catch(() => { if (!cancelled) toast.error(t('dash.error')); });
+    return () => { cancelled = true; };
+  }, [tick, toast, t]);
 
-  const initials = user?.name
-    ? user.name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
-    : 'U';
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  const firstName = (user?.name ?? '').split(' ')[0] || '';
+  const filtered = Boolean(status || search);
 
   return (
-    <div className="min-h-screen bg-background text-on-background font-sans flex flex-col pb-24">
-      <AppHeader variant="dashboard" onMenuClick={() => setSidebarOpen(true)} />
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+    <AppShell title={t('dash.title')}>
+      <div className="mb-4">
+        <h2 className="font-display text-xl font-bold text-navy">{t('dash.welcome', 'Hello, {name}', { name: firstName })}</h2>
+        <p className="text-sm text-on-surface-variant">{t('dash.subtitle')}</p>
+      </div>
 
-      {/* ── Main Canvas ──────────────────────────────── */}
-      <main className="grow px-4 max-w-6xl mx-auto w-full space-y-6 pt-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Column - Main Feed */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Greeting Section with Stats */}
-            <div className="animate-fade-in bg-gradient-to-r from-brand-soft to-primary-container/30 rounded-2xl p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <p className="text-headline-sm font-semibold text-primary">
-                    Welcome back, {user?.name?.split(' ')[0] ?? 'Citizen'}!
-                  </p>
-                  <p className="text-body-md text-on-surface-variant">Your community dashboard</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-label-sm text-on-surface-variant">Total Reports</p>
-                  <p className="text-headline-md font-bold text-primary">{issues.length}</p>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-3 gap-4 mt-4">
-                <div className="text-center">
-                  <div className="w-3 h-3 bg-secondary-container rounded-full mx-auto mb-1"></div>
-                  <p className="text-xs text-on-surface-variant">Pending</p>
-                  <p className="text-sm font-semibold">{issues.filter(i => i.status === 'Pending').length}</p>
-                </div>
-                <div className="text-center">
-                  <div className="w-3 h-3 bg-surface-variant rounded-full mx-auto mb-1"></div>
-                  <p className="text-xs text-on-surface-variant">In Progress</p>
-                  <p className="text-sm font-semibold">{issues.filter(i => i.status === 'In Progress').length}</p>
-                </div>
-                <div className="text-center">
-                  <div className="w-3 h-3 bg-primary-container rounded-full mx-auto mb-1"></div>
-                  <p className="text-xs text-on-surface-variant">Resolved</p>
-                  <p className="text-sm font-semibold">{issues.filter(i => i.status === 'Solved').length}</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Filter pills */}
-            <section className="overflow-x-auto no-scrollbar pb-2" aria-label="Filter issues">
-              <div className="flex gap-3 w-max">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f}
-                    id={`filter-${f.toLowerCase().replace(' ', '-')}`}
-                    onClick={() => setActiveFilter(f)}
-                    className={`filter-pill ${activeFilter === f ? 'filter-pill-active' : 'filter-pill-inactive'}`}
-                    aria-pressed={activeFilter === f}
-                  >
-                    {f}
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {/* Issue feed */}
-            <section className="space-y-4" aria-label="Issue feed">
-              {error && (
-                <div className="flex items-center gap-2 bg-error-container text-on-error-container
-                                rounded-lg px-4 py-3 text-body-md animate-fade-in">
-                  <span className="material-symbols-outlined icon-fill" style={{ fontSize: '18px' }}>error</span>
-                  {error}
-                  <button onClick={fetchIssues} className="ml-auto text-label-md font-semibold underline">Retry</button>
-                </div>
-              )}
-
-              {loading ? (
-                <div className="space-y-4">
-                  {Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)}
-                </div>
-              ) : issues.length === 0 ? (
-                <div className="panel-card animate-fade-in p-8 text-center">
-                  <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-brand-soft text-brand-dark">
-                    <span className="material-symbols-outlined" style={{ fontSize: '36px' }}>inbox</span>
-                  </div>
-                  <h3 className="text-headline-sm font-semibold text-on-background mb-2">No Reports Found</h3>
-                  <p className="text-body-md text-on-surface-variant mb-6 max-w-sm mx-auto">
-                    {activeFilter !== 'All' 
-                      ? `There are no ${activeFilter.toLowerCase()} issues in your feed right now.` 
-                      : 'Your community report feed is empty. Be the first to report an issue and help improve your neighborhood.'}
-                  </p>
-                  <div className="flex flex-col sm:flex-row gap-3 justify-center">
-                    <button
-                      onClick={() => navigate('/report')}
-                      className="btn-primary"
-                    >
-                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>add</span>
-                      Report First Issue
-                    </button>
-                    <button
-                      onClick={() => navigate('/map')}
-                      className="btn-secondary"
-                    >
-                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>map</span>
-                      Browse Map
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {issues.map((issue) => (
-                    <IssueCard
-                      key={issue._id ?? issue.id}
-                      issue={issue}
-                      onReEscalate={setEscalateIssue}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
-
-          {/* Right Column - Sidebar Info */}
-          <div className="lg:col-span-1 space-y-6">
-            {/* Quick Actions Panel */}
-            <div className="panel-card p-6">
-              <h3 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
-                <span className="material-symbols-outlined icon-fill text-primary">flash_on</span>
-                Quick Actions
-              </h3>
-              <div className="space-y-3">
-                <button
-                  onClick={() => navigate('/report')}
-                  className="w-full btn-primary justify-start"
-                >
-                  <span className="material-symbols-outlined">add_circle</span>
-                  Report New Issue
-                </button>
-                <button
-                  onClick={() => navigate('/map')}
-                  className="w-full btn-secondary justify-start"
-                >
-                  <span className="material-symbols-outlined">map</span>
-                  View Community Map
-                </button>
-                <button
-                  onClick={() => navigate('/notifications')}
-                  className="w-full btn-secondary justify-start"
-                >
-                  <span className="material-symbols-outlined">notifications</span>
-                  Check Updates
-                </button>
-              </div>
-            </div>
-
-            {/* Community Tips Panel */}
-            <div className="panel-card p-6">
-              <h3 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
-                <span className="material-symbols-outlined icon-fill text-secondary">tips_and_updates</span>
-                Community Tips
-              </h3>
-              <div className="space-y-4 text-sm">
-                <div className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-primary mt-0.5" style={{ fontSize: '16px' }}>photo_camera</span>
-                  <div>
-                    <p className="font-medium text-on-background">Include Photos</p>
-                    <p className="text-on-surface-variant">Clear photos help leaders understand and prioritize your issue.</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-primary mt-0.5" style={{ fontSize: '16px' }}>location_on</span>
-                  <div>
-                    <p className="font-medium text-on-background">Precise Location</p>
-                    <p className="text-on-surface-variant">Select the exact location for faster response times.</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-primary mt-0.5" style={{ fontSize: '16px' }}>description</span>
-                  <div>
-                    <p className="font-medium text-on-background">Clear Description</p>
-                    <p className="text-on-surface-variant">Detailed descriptions help leaders take appropriate action.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Recent Activity */}
-            <div className="panel-card p-6">
-              <h3 className="text-headline-sm font-semibold mb-4 flex items-center gap-2">
-                <span className="material-symbols-outlined icon-fill text-tertiary">history</span>
-                Recent Activity
-              </h3>
-              <div className="space-y-3">
-                {issues.slice(0, 3).map((issue) => (
-                  <div key={issue._id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
-                       onClick={() => navigate(`/issue/${issue._id}`)}>
-                    <div className={`w-3 h-3 rounded-full ${
-                      issue.status === 'Solved' ? 'bg-primary-container' : 
-                      issue.status === 'In Progress' ? 'bg-surface-variant' : 'bg-secondary-container'
-                    }`}></div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm truncate">{issue.title}</p>
-                      <p className="text-xs text-on-surface-variant">{issue.status}</p>
-                    </div>
-                    <span className="material-symbols-outlined text-on-surface-variant" style={{ fontSize: '16px' }}>
-                      chevron_right
-                    </span>
-                  </div>
-                ))}
-                {issues.length === 0 && (
-                  <p className="text-sm text-on-surface-variant text-center py-4">No recent activity</p>
+      {/* Status tabs: scroll sideways instead of clipping on narrow screens */}
+      <div className="-mx-4 overflow-x-auto px-4 no-scrollbar sm:mx-0 sm:px-0" role="tablist" aria-label={t('dash.tabs')}>
+        <div className="flex w-max gap-2 pb-2">
+          {TABS.map((x) => {
+            const active = tab === x.id;
+            const count = stats?.[x.stat];
+            return (
+              <button
+                key={x.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(x.id)}
+                className={`flex min-h-10 items-center gap-2 whitespace-nowrap rounded-full border px-4 py-2 text-sm font-semibold ${active ? 'border-navy bg-navy text-white' : 'border-outline-variant bg-white text-on-surface-variant hover:bg-surface-container'}`}
+              >
+                {t(x.labelKey)}
+                {count !== undefined && (
+                  <span className={`rounded-full px-1.5 text-xs font-bold ${active ? 'bg-white/20' : 'bg-surface-container-high'}`}>{count}</span>
                 )}
-              </div>
-            </div>
-          </div>
+              </button>
+            );
+          })}
         </div>
-      </main>
+      </div>
 
-      {/* ── Floating Action Button ────────────────────── */}
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative min-w-0 flex-1">
+          <span className="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" style={{ fontSize: '20px' }} aria-hidden="true">search</span>
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={t('dash.search')}
+            aria-label={t('dash.searchLabel')}
+            className="form-input-brand !rounded-full !py-2 pl-10 pr-4 !text-sm"
+          />
+        </div>
+        <div className="flex shrink-0 rounded-full border border-outline-variant bg-white p-0.5" role="group" aria-label={t('dash.sort')}>
+          {SORTS.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              aria-pressed={sort === x.id}
+              onClick={() => setSort(x.id)}
+              className={`min-h-9 flex-1 whitespace-nowrap rounded-full px-3 text-xs font-semibold sm:flex-none ${sort === x.id ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface-variant'}`}
+            >
+              {t(x.labelKey)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <section className="mt-4 space-y-3" aria-label={t('dash.title')} aria-busy={loading}>
+        {loading ? (
+          Array.from({ length: 3 }, (_, i) => <SkeletonCard key={i} lines={3} />)
+        ) : result.failed ? (
+          <EmptyState icon="cloud_off" title={t('dash.error')} actionLabel={t('common.retry')} onAction={reload} />
+        ) : result.issues.length === 0 ? (
+          <EmptyState
+            icon="inbox"
+            title={t('dash.empty.title')}
+            description={filtered ? t('dash.empty.filtered') : t('dash.empty.none')}
+            actionLabel={t('dash.empty.cta')}
+            onAction={() => navigate('/report')}
+          />
+        ) : (
+          result.issues.map((issue) => (
+            <IssueCard
+              key={issue._id}
+              issue={issue}
+              onClick={() => navigate(`/issue/${issue._id}`)}
+              onConfirm={setConfirmIssue}
+              onReEscalate={setEscalateIssue}
+            />
+          ))
+        )}
+      </section>
+
+      {/* FAB sits above the mobile bottom nav (about 4rem tall) plus the device safe area */}
       <button
-        id="citizen-fab-report"
+        type="button"
         onClick={() => navigate('/report')}
-        aria-label="Create new report"
-        className="fixed bottom-20 right-4 md:right-auto md:left-1/2 md:ml-75
-                   w-14 h-14 rounded-full bg-secondary-container text-on-secondary-container
-                   shadow-fab flex items-center justify-center
-                   hover:scale-110 active:scale-95 transition-all duration-200 z-40"
+        aria-label={t('dash.fab')}
+        title={t('dash.fab')}
+        data-testid="report-fab"
+        className="fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-cta text-cta-text shadow-fab transition-transform hover:scale-105 active:scale-95 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-6 md:right-6"
       >
-        <span className="material-symbols-outlined icon-fill text-display-lg">add</span>
+        <span className="material-symbols-outlined icon-fill" style={{ fontSize: '30px' }} aria-hidden="true">add</span>
       </button>
 
-      {/* ── Bottom Navigation ─────────────────────────── */}
-      <nav
-        className="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center
-                   px-2 py-3 pb-safe bg-surface-container border-t border-outline-variant
-                   shadow-nav rounded-t-xl md:hidden"
-        aria-label="Bottom navigation"
-      >
-        {NAV_ITEMS.map(({ id, label, icon, path }) => {
-          const isActive = activeNav === label;
-          return (
-            <button
-              key={id}
-              id={id}
-              onClick={() => { setActiveNav(label); if (label === 'Feed') return; navigate(path); }}
-              className={`flex flex-col items-center justify-center transition-all duration-200
-                ${isActive
-                  ? 'bg-secondary-container text-on-secondary-container rounded-full px-5 py-1 scale-90'
-                  : 'text-on-surface-variant hover:text-primary'
-                }`}
-              aria-label={label}
-              aria-current={isActive ? 'page' : undefined}
-            >
-              <span className={`material-symbols-outlined ${isActive ? 'icon-fill' : ''}`}>
-                {icon}
-              </span>
-              <span className="text-xs mt-0.5 font-medium">{label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* ── Re-Escalate Modal ─────────────────────────── */}
-      {escalateIssue && (
-        <ReEscalateModal
-          issue={escalateIssue}
-          onClose={() => setEscalateIssue(null)}
-        />
-      )}
-    </div>
+      {confirmIssue && <ConfirmArchiveModal issue={confirmIssue} onClose={() => setConfirmIssue(null)} onDone={reload} />}
+      {escalateIssue && <ReEscalateModal issue={escalateIssue} onClose={() => setEscalateIssue(null)} onDone={reload} />}
+    </AppShell>
   );
 }
